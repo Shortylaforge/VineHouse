@@ -155,6 +155,37 @@ export function ConfiguratorClient() {
   const isComplete = totalCorks >= goal;
   const isAdmin = profile?.role === "admin";
 
+  // Verknüpft jeden 3D-Korken chronologisch mit dem zugehörigen Team-Eintrag
+  const selectedCorkStory = useMemo(() => {
+    if (!selectedCork) return null;
+    const corkIndex = model.corks.findIndex((c) => c.id === selectedCork.id);
+    if (corkIndex < 0) return null;
+    const chronological = [...entries].reverse();
+    let cursor = 0;
+    for (const entry of chronological) {
+      if (corkIndex < cursor + entry.count) {
+        return {
+          author_name: entry.author_name,
+          occasion: entry.occasion,
+          comment: entry.comment,
+        };
+      }
+      cursor += entry.count;
+    }
+    return null;
+  }, [selectedCork, model.corks, entries]);
+
+  const milestoneBadge =
+    percent >= 100
+      ? "🎉 Fertig! Unser Vogelhaus ist komplett!"
+      : percent >= 75
+        ? "🔥 Endspurt — über 75% geschafft!"
+        : percent >= 50
+          ? "🏡 Halbzeit — die Wände stehen!"
+          : percent >= 25
+            ? "🌱 Toller Start — über 25% geschafft!"
+            : null;
+
   const handleAuth = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -384,6 +415,7 @@ export function ConfiguratorClient() {
             model={model}
             visibleCount={Math.min(totalCorks, goal)}
             selectedCork={selectedCork}
+            selectedCorkStory={selectedCorkStory}
             onSelectCork={setSelectedCork}
           />
         </div>
@@ -402,15 +434,36 @@ export function ConfiguratorClient() {
               <label htmlFor="count" className="mb-1 block text-xs font-medium">
                 Wie viele Korken heute?
               </label>
-              <input
-                id="count"
-                type="number"
-                min={1}
-                max={20}
-                value={count}
-                onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))}
-                className="w-28 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-amber-700 dark:border-stone-700 dark:bg-stone-950 dark:text-amber-400"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="count"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={count}
+                  onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-20 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-amber-700 dark:border-stone-700 dark:bg-stone-950 dark:text-amber-400"
+                />
+                {[1, 2, 3, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCount(n)}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                      count === n
+                        ? "border-amber-600 bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200"
+                        : "border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+                    }`}
+                  >
+                    +{n}
+                  </button>
+                ))}
+              </div>
+              {milestoneBadge && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                  {milestoneBadge}
+                </p>
+              )}
             </div>
 
             <div>

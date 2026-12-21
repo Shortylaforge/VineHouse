@@ -159,6 +159,11 @@ interface CorkBirdhouseCanvasProps {
   model: BirdhouseModelData;
   visibleCount: number;
   selectedCork: CorkInstanceData | null;
+  selectedCorkStory?: {
+    author_name: string;
+    occasion: string;
+    comment: string;
+  } | null;
   onSelectCork: (cork: CorkInstanceData | null) => void;
 }
 
@@ -166,6 +171,7 @@ export function CorkBirdhouseCanvas({
   model,
   visibleCount,
   selectedCork,
+  selectedCorkStory,
   onSelectCork,
 }: CorkBirdhouseCanvasProps) {
   const [mounted, setMounted] = useState(false);
@@ -209,18 +215,22 @@ export function CorkBirdhouseCanvas({
         )}
 
         {selectedCork && (
-          <div className="absolute bottom-4 left-4 rounded-xl border border-amber-200 bg-white/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur dark:border-amber-800 dark:bg-stone-900/95">
-            <div className="flex items-center justify-between gap-4">
+          <div className="absolute bottom-4 left-4 max-w-xs rounded-xl border border-amber-200 bg-white/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur dark:border-amber-800 dark:bg-stone-900/95">
+            <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="font-semibold text-amber-800 dark:text-amber-300">
-                  {selectedCork.section === "floor"
-                    ? "Boden-Korken"
-                    : selectedCork.section === "roof"
-                      ? "Dach-Korken"
-                      : "Wand-Korken"}
+                  {selectedCorkStory
+                    ? `${selectedCorkStory.author_name} · ${selectedCorkStory.occasion}`
+                    : selectedCork.section === "floor"
+                      ? "Boden-Korken"
+                      : selectedCork.section === "roof"
+                        ? "Dach-Korken"
+                        : "Wand-Korken"}
                 </p>
-                <p className="text-stone-500 dark:text-stone-400">
-                  Naturkork · leicht angefast
+                <p className="mt-0.5 text-stone-600 dark:text-stone-400">
+                  {selectedCorkStory?.comment
+                    ? `„${selectedCorkStory.comment}“`
+                    : "Naturkork · Teil unseres Vogelhauses"}
                 </p>
               </div>
               <button
