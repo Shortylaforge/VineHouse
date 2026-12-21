@@ -1,7 +1,20 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
-import { BookOpen, Plus, RotateCcw, Sparkles, Wine } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { User } from "@supabase/supabase-js";
+import {
+  BookOpen,
+  Heart,
+  LogIn,
+  LogOut,
+  MessageCircle,
+  Plus,
+  Send,
+  Sparkles,
+  Trash2,
+  Wine,
+  X,
+} from "lucide-react";
 import {
   generateCorkBirdhouse,
   type CorkInstanceData,
@@ -10,10 +23,16 @@ import { DEFAULT_BIRDHOUSE_PARAMS } from "@/lib/birdhouse/params";
 import {
   MOOD_LABEL,
   OCCASION_EMOJI,
-  useCorkStore,
   type CorkMood,
   type CorkOccasion,
 } from "@/lib/store/corkStore";
+import {
+  supabase,
+  type DbCorkComment,
+  type DbCorkEntry,
+  type DbCorkLike,
+  type DbProfile,
+} from "@/lib/supabase";
 import { CorkBirdhouseCanvas } from "@/components/three/CorkBirdhouse";
 
 const OCCASIONS: CorkOccasion[] = [
@@ -27,18 +46,37 @@ const OCCASIONS: CorkOccasion[] = [
 const MOODS: CorkMood[] = ["super", "gut", "entspannt"];
 
 export function ConfiguratorClient() {
-  const entries = useCorkStore((s) => s.entries);
-  const addEntry = useCorkStore((s) => s.addEntry);
-  const clearAll = useCorkStore((s) => s.clearAll);
+  // Auth-Status
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<DbProfile | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
+  // Geteilte Daten aus Supabase
+  const [entries, setEntries] = useState<DbCorkEntry[]>([]);
+  const [comments, setComments] = useState<DbCorkComment[]>([]);
+  const [likes, setLikes] = useState<DbCorkLike[]>([]);
+  const [loadingData, setLoadingData] = useState(true);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  // 3D & Formular
   const [selectedCork, setSelectedCork] = useState<CorkInstanceData | null>(null);
-  const [author, setAuthor] = useState("");
   const [count, setCount] = useState(2);
   const [occasion, setOccasion] = useState<CorkOccasion>("Feierabend");
   const [mood, setMood] = useState<CorkMood>("super");
   const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  // Festes, harmonisches Vogelhaus-Grundmodell (kein komplizierter Simulator)
+  // Kommentar-UI pro Eintrag
+  const [openCommentsFor, setOpenCommentsFor] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+
   const model = useMemo(
     () =>
       generateCorkBirdhouse({
@@ -51,6 +89,63 @@ export function ConfiguratorClient() {
     []
   );
 
+  const loadAll = useCallback(async () => {
+    setLoadingData(true);
+    setDataError(null);
+    const [eRes, cRes, lRes] = await Promise.all([
+      supabase
+        .from("cork_entries")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("cork_comments")
+        .select("*")
+        .order("created_at", { ascending: true }),
+      supabase.from("cork_likes").select("entry_id, user_id"),
+    ]);
+
+    if (eRes.error) {
+      setDataError(
+        "Tabellen noch nicht angelegt — bitte führe supabase/schema.sql im Supabase SQL Editor aus."
+      );
+    } else {
+      setEntries((eRes.data as DbCorkEntry[]) ?? []);
+      setComments((cRes.data as DbCorkComment[]) ?? []);
+      setLikes((lRes.data as DbCorkLike[]) ?? []);
+    }
+    setLoadingData(false);
+  }, []);
+
+  const loadProfile = useCallback(async (u: User | null) => {
+    if (!u) {
+      setProfile(null);
+      return;
+    }
+    const { data } = await supabase
+      .from("profiles")
+      .select("id, display_name, role")
+      .eq("id", u.id)
+      .single();
+    if (data) {
+      setProfile(data as DbProfile);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user ?? null);
+      void loadProfile(data.user ?? null);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      void loadProfile(session?.user ?? null);
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [loadAll, loadProfile]);
+
   const totalCorks = useMemo(
     () => entries.reduce((sum, e) => sum + e.count, 0),
     [entries]
@@ -58,80 +153,231 @@ export function ConfiguratorClient() {
   const goal = model.counts.total;
   const percent = Math.min(100, Math.round((totalCorks / Math.max(1, goal)) * 100));
   const isComplete = totalCorks >= goal;
+  const isAdmin = profile?.role === "admin";
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleAuth = async (e: FormEvent) => {
     e.preventDefault();
-    addEntry({
-      author: author.trim() || "Jemand aus dem Team",
-      count: Math.max(1, Math.min(20, count)),
+    setAuthError(null);
+    setAuthMessage(null);
+    setAuthBusy(true);
+    try {
+      if (authMode === "register") {
+        const { error } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+          options: {
+            data: {
+              display_name: authName.trim() || authEmail.split("@")[0],
+            },
+          },
+        });
+        if (error) {
+          setAuthError(error.message);
+          return;
+        }
+        setAuthMessage(
+          "Registrierung erfolgreich! Bitte bestätige ggf. kurz deine E-Mail-Adresse."
+        );
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword,
+        });
+        if (error) {
+          setAuthError(error.message);
+          return;
+        }
+        setAuthModalOpen(false);
+        setAuthPassword("");
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setProfile(null);
+  };
+
+  const handleAddEntry = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setSubmitting(true);
+    const authorName =
+      profile?.display_name ||
+      (user.user_metadata?.display_name as string | undefined) ||
+      user.email?.split("@")[0] ||
+      "Team-Mitglied";
+
+    const { error } = await supabase.from("cork_entries").insert({
+      user_id: user.id,
+      author_name: authorName,
+      count: Math.max(1, Math.min(50, count)),
       occasion,
       mood,
       comment: comment.trim(),
     });
+    setSubmitting(false);
+    if (error) {
+      setDataError(error.message);
+      return;
+    }
     setComment("");
     setCount(2);
+    await loadAll();
   };
 
-  // Kleine Geschichte aus dem zeitlichen Verlauf ableiten
+  const handleToggleLike = async (entryId: string) => {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    const already = likes.some(
+      (l) => l.entry_id === entryId && l.user_id === user.id
+    );
+    if (already) {
+      await supabase
+        .from("cork_likes")
+        .delete()
+        .eq("entry_id", entryId)
+        .eq("user_id", user.id);
+    } else {
+      await supabase
+        .from("cork_likes")
+        .insert({ entry_id: entryId, user_id: user.id });
+    }
+    await loadAll();
+  };
+
+  const handleAddComment = async (entryId: string) => {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!replyText.trim()) return;
+    const authorName =
+      profile?.display_name || user.email?.split("@")[0] || "Team-Mitglied";
+    const { error } = await supabase.from("cork_comments").insert({
+      entry_id: entryId,
+      user_id: user.id,
+      author_name: authorName,
+      body: replyText.trim(),
+    });
+    if (!error) {
+      setReplyText("");
+      await loadAll();
+    }
+  };
+
+  const handleDeleteEntry = async (entryId: string) => {
+    if (!isAdmin) return;
+    await supabase.from("cork_entries").delete().eq("id", entryId);
+    await loadAll();
+  };
+
   const storySummary = useMemo(() => {
     if (entries.length === 0) return null;
     const chronological = [...entries].reverse();
     const first = chronological[0];
-    const topOccasion = Array.from(
-      entries.reduce((map, e) => {
-        map.set(e.occasion, (map.get(e.occasion) ?? 0) + e.count);
-        return map;
-      }, new Map<CorkOccasion, number>())
-    ).sort((a, b) => b[1] - a[1])[0]?.[0];
-
-    const withComment = chronological.filter((e) => e.comment.length > 0);
-    const quote = withComment[withComment.length - 1];
-
+    const counts = new Map<string, number>();
+    for (const e of entries) {
+      counts.set(e.occasion, (counts.get(e.occasion) ?? 0) + e.count);
+    }
+    const topOccasion = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] as
+      | CorkOccasion
+      | undefined;
+    const quote = [...chronological].reverse().find((e) => e.comment.length > 0);
     return {
       startText: first
-        ? `Angefangen hat alles mit ${first.author} (${first.count} Korken, Anlass: ${first.occasion}).`
+        ? `Angefangen hat alles mit ${first.author_name} (${first.count} Korken, Anlass: ${first.occasion}).`
         : "",
       occasionText: topOccasion
-        ? `Am meisten getrunken wurde bei: ${OCCASION_EMOJI[topOccasion]} ${topOccasion}.`
+        ? `Beliebtester Anlass: ${OCCASION_EMOJI[topOccasion] ?? "🥂"} ${topOccasion}.`
         : "",
-      quoteText: quote ? `„${quote.comment}“ — ${quote.author}` : "",
+      quoteText: quote ? `„${quote.comment}“ — ${quote.author_name}` : "",
     };
   }, [entries]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-      {/* Kopfzeile mit Fortschritt */}
+      {/* Kopfzeile mit Fortschritt & Login-Button */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
             Unser gemeinsames Korken-Vogelhaus
           </h1>
           <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-            Stück für Stück entsteht aus unseren schönsten Abenden, Gartenpartys und Urlauben ein echtes Vogelhaus.
+            Für alle sichtbar — zum Mitbauen, Kommentieren & ❤️-Liken einfach kurz anmelden.
           </p>
         </div>
 
-        <div className="w-full sm:w-64">
-          <div className="mb-1 flex items-center justify-between text-xs font-semibold">
-            <span className="text-stone-600 dark:text-stone-400">
-              {isComplete ? "Fertig gebaut! 🎉" : "Fortschritt"}
-            </span>
-            <span className="text-amber-700 dark:text-amber-400">
-              {totalCorks} / {goal} Korken ({percent}%)
-            </span>
-          </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
-            <div
-              className={`h-full transition-all duration-500 ${
-                isComplete ? "bg-emerald-500" : "bg-amber-500"
-              }`}
-              style={{ width: `${percent}%` }}
-            />
+        <div className="flex flex-col items-stretch gap-2 sm:items-end">
+          {user ? (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="rounded-full bg-stone-100 px-3 py-1 font-medium text-stone-700 dark:bg-stone-800 dark:text-stone-200">
+                {profile?.display_name ?? user.email}
+                {isAdmin && (
+                  <span className="ml-1.5 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                    Admin
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex items-center gap-1 rounded-lg border border-stone-300 px-2.5 py-1 hover:bg-stone-100 dark:border-stone-700 dark:hover:bg-stone-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Abmelden
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("login");
+                setAuthModalOpen(true);
+              }}
+              className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Anmelden / Registrieren
+            </button>
+          )}
+
+          <div className="w-full sm:w-64">
+            <div className="mb-1 flex items-center justify-between text-xs font-semibold">
+              <span className="text-stone-600 dark:text-stone-400">
+                {isComplete ? "Fertig gebaut! 🎉" : "Fortschritt"}
+              </span>
+              <span className="text-amber-700 dark:text-amber-400">
+                {totalCorks} / {goal} Korken ({percent}%)
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
+              <div
+                className={`h-full transition-all duration-500 ${
+                  isComplete ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+                style={{ width: `${percent}%` }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Hauptbereich: 3D-Haus links, Korken hinzufügen rechts */}
+      {dataError && (
+        <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {dataError}
+        </div>
+      )}
+
+      {/* 3D-Haus links, Formular rechts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="h-[420px] w-full sm:h-[520px] lg:col-span-7">
           <CorkBirdhouseCanvas
@@ -148,44 +394,27 @@ export function ConfiguratorClient() {
             Korken hinzufügen
           </h2>
           <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-            Wie viele Flaschen waren es heute? Kurzes Voting & optional eine kleine Geschichte:
+            Kurzes Voting & optional eine kleine Geschichte zu eurem Abend:
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2">
-                <label htmlFor="author" className="mb-1 block text-xs font-medium">
-                  Dein Name (optional)
-                </label>
-                <input
-                  id="author"
-                  placeholder="z. B. Anna"
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
-                />
-              </div>
-              <div>
-                <label htmlFor="count" className="mb-1 block text-xs font-medium">
-                  Anzahl
-                </label>
-                <input
-                  id="count"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={count}
-                  onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-amber-700 dark:border-stone-700 dark:bg-stone-950 dark:text-amber-400"
-                />
-              </div>
+          <form onSubmit={handleAddEntry} className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="count" className="mb-1 block text-xs font-medium">
+                Wie viele Korken heute?
+              </label>
+              <input
+                id="count"
+                type="number"
+                min={1}
+                max={20}
+                value={count}
+                onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))}
+                className="w-28 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-amber-700 dark:border-stone-700 dark:bg-stone-950 dark:text-amber-400"
+              />
             </div>
 
-            {/* Frage 1: Anlass */}
             <div>
-              <p className="mb-1.5 text-xs font-medium">
-                1. Was war der Anlass?
-              </p>
+              <p className="mb-1.5 text-xs font-medium">1. Was war der Anlass?</p>
               <div className="flex flex-wrap gap-1.5">
                 {OCCASIONS.map((item) => (
                   <button
@@ -204,11 +433,8 @@ export function ConfiguratorClient() {
               </div>
             </div>
 
-            {/* Frage 2: Stimmung */}
             <div>
-              <p className="mb-1.5 text-xs font-medium">
-                2. Wie war die Stimmung?
-              </p>
+              <p className="mb-1.5 text-xs font-medium">2. Wie war die Stimmung?</p>
               <div className="grid grid-cols-3 gap-2">
                 {MOODS.map((m) => (
                   <button
@@ -227,7 +453,6 @@ export function ConfiguratorClient() {
               </div>
             </div>
 
-            {/* Optionaler Kommentar */}
             <div>
               <label htmlFor="comment" className="mb-1 block text-xs font-medium">
                 Kleiner Kommentar (optional)
@@ -244,32 +469,24 @@ export function ConfiguratorClient() {
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
-              {count} {count === 1 ? "Korken" : "Korken"} hinzufügen
+              {user
+                ? `${count} ${count === 1 ? "Korken" : "Korken"} hinzufügen`
+                : "Anmelden & Korken hinzufügen"}
             </button>
           </form>
-
-          {entries.length > 0 && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Haus wieder leeren (0 Korken)
-            </button>
-          )}
         </aside>
       </div>
 
-      {/* Geschichte & zeitlicher Verlauf */}
+      {/* Geschichte & Verlauf mit ❤️-Likes und Kommentaren */}
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 dark:border-amber-900/60 dark:bg-amber-950/20 lg:col-span-5">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 dark:border-amber-900/60 dark:bg-amber-950/20 lg:col-span-4">
           <h2 className="flex items-center gap-2 text-base font-semibold text-amber-900 dark:text-amber-200">
             <Sparkles className="h-4 w-4" />
-            Die kleine Geschichte unseres Hauses
+            Die kleine Geschichte
           </h2>
           {storySummary ? (
             <div className="mt-3 space-y-2 text-sm text-amber-950/85 dark:text-amber-100/85">
@@ -283,55 +500,242 @@ export function ConfiguratorClient() {
             </div>
           ) : (
             <p className="mt-3 text-sm text-amber-900/70 dark:text-amber-200/70">
-              Sobald die ersten Korken eingetragen sind, entsteht hier automatisch eine kleine Geschichte aus euren Anlässen, Stimmungen und Kommentaren.
+              Sobald die ersten Korken eingetragen sind, entsteht hier eure gemeinsame Team-Geschichte.
             </p>
           )}
         </div>
 
-        <div className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900 lg:col-span-7">
+        <div className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900 lg:col-span-8">
           <h2 className="flex items-center gap-2 text-base font-semibold text-stone-900 dark:text-stone-100">
             <BookOpen className="h-4 w-4 text-amber-600" />
             Verlauf ({entries.length})
           </h2>
 
-          {entries.length === 0 ? (
+          {loadingData ? (
+            <p className="mt-3 text-sm text-stone-500">Lade Einträge…</p>
+          ) : entries.length === 0 ? (
             <p className="mt-3 text-sm text-stone-500">
-              Noch keine Einträge — fang einfach oben mit deinen ersten Korken an!
+              Noch keine Einträge — melde dich kurz an und füge die ersten Korken hinzu!
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">
-              {entries.map((entry) => (
-                <li key={entry.id} className="py-3 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-stone-900 dark:text-stone-100">
-                      {OCCASION_EMOJI[entry.occasion]}{" "}
-                      <strong>{entry.author}</strong> hat{" "}
-                      <strong className="text-amber-700 dark:text-amber-400">
-                        {entry.count} {entry.count === 1 ? "Korken" : "Korken"}
-                      </strong>{" "}
-                      hinzugefügt
-                    </span>
-                    <span className="text-xs text-stone-500">
-                      {MOOD_LABEL[entry.mood].emoji} {entry.occasion} ·{" "}
-                      {new Intl.DateTimeFormat("de-DE", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }).format(new Date(entry.createdAt))}
-                    </span>
-                  </div>
-                  {entry.comment && (
-                    <p className="mt-1 text-xs italic text-stone-600 dark:text-stone-400">
-                      „{entry.comment}“
-                    </p>
-                  )}
-                </li>
-              ))}
+              {entries.map((entry) => {
+                const entryLikes = likes.filter((l) => l.entry_id === entry.id);
+                const likedByMe = user
+                  ? entryLikes.some((l) => l.user_id === user.id)
+                  : false;
+                const entryComments = comments.filter(
+                  (c) => c.entry_id === entry.id
+                );
+                const isOpen = openCommentsFor === entry.id;
+
+                return (
+                  <li key={entry.id} className="py-3.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-stone-900 dark:text-stone-100">
+                        {OCCASION_EMOJI[entry.occasion as CorkOccasion] ?? "🥂"}{" "}
+                        <strong>{entry.author_name}</strong> hat{" "}
+                        <strong className="text-amber-700 dark:text-amber-400">
+                          {entry.count} Korken
+                        </strong>{" "}
+                        hinzugefügt
+                      </span>
+                      <div className="flex items-center gap-2 text-xs text-stone-500">
+                        <span>
+                          {MOOD_LABEL[entry.mood].emoji} {entry.occasion} ·{" "}
+                          {new Intl.DateTimeFormat("de-DE", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }).format(new Date(entry.created_at))}
+                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEntry(entry.id)}
+                            className="rounded p-1 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                            title="Als Admin löschen"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {entry.comment && (
+                      <p className="mt-1 text-xs italic text-stone-600 dark:text-stone-400">
+                        „{entry.comment}“
+                      </p>
+                    )}
+
+                    {/* Like & Kommentar-Leiste */}
+                    <div className="mt-2 flex items-center gap-4 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleLike(entry.id)}
+                        className={`flex items-center gap-1 rounded-full px-2 py-0.5 font-medium transition-colors ${
+                          likedByMe
+                            ? "bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400"
+                            : "text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                        }`}
+                      >
+                        <Heart
+                          className={`h-3.5 w-3.5 ${likedByMe ? "fill-current" : ""}`}
+                        />
+                        {entryLikes.length}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenCommentsFor(isOpen ? null : entry.id)
+                        }
+                        className="flex items-center gap-1 rounded-full px-2 py-0.5 text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        {entryComments.length}{" "}
+                        {entryComments.length === 1 ? "Kommentar" : "Kommentare"}
+                      </button>
+                    </div>
+
+                    {isOpen && (
+                      <div className="mt-3 space-y-2 rounded-xl bg-stone-50 p-3 dark:bg-stone-950">
+                        {entryComments.map((c) => (
+                          <div key={c.id} className="text-xs">
+                            <strong className="text-stone-800 dark:text-stone-200">
+                              {c.author_name}:
+                            </strong>{" "}
+                            <span className="text-stone-600 dark:text-stone-400">
+                              {c.body}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="flex gap-2 pt-1">
+                          <input
+                            placeholder={
+                              user
+                                ? "Antwort schreiben…"
+                                : "Zum Kommentieren anmelden"
+                            }
+                            value={replyText}
+                            onChange={(e) => setReplyText(e.target.value)}
+                            className="flex-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-stone-700 dark:bg-stone-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddComment(entry.id)}
+                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
       </section>
+
+      {/* Login / Registrierungs-Modal */}
+      {authModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl dark:border-stone-800 dark:bg-stone-900">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">
+                {authMode === "login" ? "Anmelden" : "Registrieren"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(false)}
+                className="text-stone-400 hover:text-stone-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {authError && (
+              <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                {authError}
+              </div>
+            )}
+            {authMessage && (
+              <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                {authMessage}
+              </div>
+            )}
+
+            <form onSubmit={handleAuth} className="mt-4 space-y-3">
+              {authMode === "register" && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Dein Name
+                  </label>
+                  <input
+                    required
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder="z. B. Anna"
+                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-xs font-medium">E-Mail</label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  Passwort
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full rounded-lg bg-amber-600 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {authBusy
+                  ? "Bitte warten…"
+                  : authMode === "login"
+                    ? "Anmelden"
+                    : "Konto erstellen"}
+              </button>
+            </form>
+
+            <p className="mt-4 text-center text-xs text-stone-500">
+              {authMode === "login" ? "Noch kein Konto?" : "Schon registriert?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === "login" ? "register" : "login");
+                  setAuthError(null);
+                  setAuthMessage(null);
+                }}
+                className="font-semibold text-amber-700 hover:underline dark:text-amber-400"
+              >
+                {authMode === "login" ? "Registrieren" : "Anmelden"}
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
