@@ -35,12 +35,13 @@ import {
 } from "@/lib/supabase";
 import { CorkBirdhouseCanvas } from "@/components/three/CorkBirdhouse";
 
-const OCCASIONS: CorkOccasion[] = [
+const OCCASIONS: string[] = [
   "Gartenparty",
   "Feierabend",
   "Urlaub",
   "Wochenende",
   "Geburtstag",
+  "Sonstiges",
 ];
 
 const MOODS: CorkMood[] = ["super", "gut", "entspannt"];
@@ -68,7 +69,8 @@ export function ConfiguratorClient() {
   // 3D & Formular
   const [selectedCork, setSelectedCork] = useState<CorkInstanceData | null>(null);
   const [count, setCount] = useState(2);
-  const [occasion, setOccasion] = useState<CorkOccasion>("Feierabend");
+  const [occasion, setOccasion] = useState<string>("Feierabend");
+  const [customOccasion, setCustomOccasion] = useState("");
   const [mood, setMood] = useState<CorkMood>("super");
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -267,11 +269,16 @@ export function ConfiguratorClient() {
       user.email?.split("@")[0] ||
       "Team-Mitglied";
 
+    const finalOccasion =
+      occasion === "Sonstiges"
+        ? customOccasion.trim().slice(0, 40) || "Sonstiges"
+        : occasion;
+
     const { error } = await supabase.from("cork_entries").insert({
       user_id: user.id,
       author_name: authorName,
       count: Math.max(1, Math.min(50, count)),
-      occasion,
+      occasion: finalOccasion,
       mood,
       comment: comment.trim(),
     });
@@ -281,6 +288,7 @@ export function ConfiguratorClient() {
       return;
     }
     setComment("");
+    setCustomOccasion("");
     setCount(2);
     await loadAll();
   };
@@ -512,10 +520,25 @@ export function ConfiguratorClient() {
                         : "border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
                     }`}
                   >
-                    {OCCASION_EMOJI[item]} {item}
+                    {OCCASION_EMOJI[item as CorkOccasion] ?? "✏️"} {item}
                   </button>
                 ))}
               </div>
+              {occasion === "Sonstiges" && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    placeholder="Kurzer Anlass (max. 40 Zeichen)"
+                    value={customOccasion}
+                    onChange={(e) => setCustomOccasion(e.target.value.slice(0, 40))}
+                    className="flex-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-stone-700 dark:bg-stone-950"
+                  />
+                  <span className="text-[11px] text-stone-400">
+                    {customOccasion.length}/40
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
