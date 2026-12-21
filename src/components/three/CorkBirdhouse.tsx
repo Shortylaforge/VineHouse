@@ -70,12 +70,13 @@ function SceneContent({
     () => createCorkGeometry(CORK_RADIUS, CORK_LENGTH),
     []
   );
-  const capGeometry = useMemo(
-    () => new THREE.CylinderGeometry(1.18, 1.24, 0.55, 18),
-    []
-  );
+  const capGeometry = useMemo(() => {
+    // Typische Kronkorken-Silhouette: flach, leicht nach außen gerippter Rand
+    const g = new THREE.CylinderGeometry(1.12, 1.3, 0.5, 21);
+    return g;
+  }, []);
   const waterGeometry = useMemo(
-    () => new THREE.CylinderGeometry(1.08, 1.08, 0.9, 18),
+    () => new THREE.CylinderGeometry(1.05, 1.08, 0.85, 20),
     []
   );
   const textureWine = useMemo(() => createCorkTexture(true), []);

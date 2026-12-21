@@ -87,11 +87,28 @@ export function Cork({
           ? (WATER_COLORS[Math.floor(seedB * WATER_COLORS.length)] ?? "#0ea5e9")
           : new THREE.Color(shade, shade * 0.99, shade * 0.97);
 
+  // Physikalisch sinnvolle Ausrichtung:
+  // Kronkorken & Wasserdeckel liegen auf dem Boden flach (nicht hochkant!)
+  // und kleben an den Wänden mit der flachen Seite zur Wand.
+  let baseRot: [number, number, number] = data.rotation;
+  if (isMetalCap || isWaterCap) {
+    if (data.section === "floor") {
+      baseRot = [0, seedB * Math.PI * 2, 0];
+    } else if (data.section === "front" || data.section === "back") {
+      baseRot = [Math.PI / 2, 0, seedB * Math.PI * 2];
+    } else if (data.section === "left" || data.section === "right") {
+      baseRot = [0, seedB * Math.PI * 2, Math.PI / 2];
+    } else {
+      // Dach: flach der Dachschräge folgen
+      baseRot = [0, seedB * Math.PI * 2, data.rotation[2]];
+    }
+  }
+
   // Leichte, dauerhaft konsistente Schiefstellung pro Baustein
   const rotation: [number, number, number] = [
-    data.rotation[0] + (seedA - 0.5) * 0.14,
-    data.rotation[1] + (seedB - 0.5) * 0.14,
-    data.rotation[2] + (seedA - 0.5) * 0.1,
+    baseRot[0] + (seedA - 0.5) * 0.08,
+    baseRot[1] + (seedB - 0.5) * 0.08,
+    baseRot[2] + (seedA - 0.5) * 0.06,
   ];
 
   return (
