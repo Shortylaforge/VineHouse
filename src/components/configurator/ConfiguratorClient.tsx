@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import {
   BookOpen,
   Heart,
+  Loader2,
   LogIn,
   LogOut,
   MessageCircle,
@@ -15,6 +16,21 @@ import {
   Wine,
   X,
 } from "lucide-react";
+import { ProgressDisplay } from "@/components/ui/ProgressDisplay";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Toast } from "@/components/ui/Toast";
+
+function formatRelativeTime(isoDate: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000));
+  if (diffSec < 60) return "gerade eben";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `vor ${diffMin} Min.`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `vor ${diffH} Std.`;
+  const diffD = Math.floor(diffH / 24);
+  if (diffD === 1) return "gestern";
+  return `vor ${diffD} Tagen`;
+}
 import {
   generateCorkBirdhouse,
   type CorkInstanceData,
@@ -80,9 +96,6 @@ export function ConfiguratorClient() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3500);
   }, []);
 
   const resetForm = () => {
@@ -321,7 +334,10 @@ export function ConfiguratorClient() {
       setFormError(error.message);
       return;
     }
-    showToast(`✅ ${count} ${count === 1 ? "Korken" : "Korken"} hinzugefügt!`);
+    const left = Math.max(0, goal - (totalCorks + count));
+    showToast(
+      `🍷 ${count} ${count === 1 ? "Korken" : "Korken"} eingetragen – noch ${left} bis zum Ziel!`
+    );
     setComment("");
     setCustomOccasion("");
     setCount(2);
@@ -477,15 +493,12 @@ export function ConfiguratorClient() {
         </div>
       </div>
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed right-4 top-20 z-50 rounded-xl border border-emerald-300 bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg"
-        >
-          {toast}
-        </div>
-      )}
+      <Toast message={toast} onClose={() => setToast(null)} />
+
+      {/* Prominente Fortschrittsanzeige mit Endowed Progress & Badges */}
+      <div className="mb-6">
+        <ProgressDisplay current={totalCorks} goal={goal} />
+      </div>
 
       {showOnboarding && !user && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
@@ -509,19 +522,32 @@ export function ConfiguratorClient() {
         </div>
       )}
 
-      {/* 3D-Haus links, Formular rechts */}
+      {/* 3D-Haus in Card-Container links, Formular rechts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="h-[420px] w-full sm:h-[520px] lg:col-span-7">
-          <CorkBirdhouseCanvas
-            model={model}
-            visibleCount={Math.min(totalCorks, goal)}
-            selectedCork={selectedCork}
-            selectedCorkStory={selectedCorkStory}
-            onSelectCork={setSelectedCork}
-          />
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-sm transition-colors duration-300 dark:border-stone-800 dark:bg-stone-900 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3 dark:border-stone-800">
+            <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              Dein Vogelhaus in 3D
+            </h2>
+            <span className="text-[11px] text-stone-500 dark:text-stone-400">
+              🖱️ Ziehen = Drehen · Scrollen = Zoomen
+            </span>
+          </div>
+          <div className="h-[400px] w-full p-2 sm:h-[480px]">
+            <CorkBirdhouseCanvas
+              model={model}
+              visibleCount={Math.min(totalCorks, goal)}
+              selectedCork={selectedCork}
+              selectedCorkStory={selectedCorkStory}
+              onSelectCork={setSelectedCork}
+            />
+          </div>
         </div>
 
-        <aside className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:col-span-5">
+        <aside
+          id="cork-form-card"
+          className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-sm transition-colors duration-300 dark:border-stone-800 dark:bg-stone-900 lg:col-span-5"
+        >
           <h2 className="flex items-center gap-2 text-lg font-semibold text-stone-900 dark:text-stone-100">
             <Wine className="h-5 w-5 text-amber-600" />
             Korken hinzufügen
@@ -650,7 +676,11 @@ export function ConfiguratorClient() {
                 disabled={submitting}
                 className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-amber-700 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber-800 disabled:opacity-60"
               >
-                <Plus className="h-4 w-4" />
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
                 {submitting
                   ? "Wird gespeichert…"
                   : user
@@ -727,9 +757,15 @@ export function ConfiguratorClient() {
               ))}
             </div>
           ) : entries.length === 0 ? (
-            <p className="mt-3 text-sm text-stone-500">
-              Noch keine Einträge — melde dich kurz an und füge die ersten Korken hinzu!
-            </p>
+            <div className="mt-3">
+              <EmptyState
+                onAction={() => {
+                  document
+                    .getElementById("cork-form-card")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+              />
+            </div>
           ) : (
             <ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">
               {entries.map((entry) => {
@@ -756,12 +792,7 @@ export function ConfiguratorClient() {
                       <div className="flex items-center gap-2 text-xs text-stone-500">
                         <span>
                           {MOOD_LABEL[entry.mood].emoji} {entry.occasion} ·{" "}
-                          {new Intl.DateTimeFormat("de-DE", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          }).format(new Date(entry.created_at))}
+                          {formatRelativeTime(entry.created_at)}
                         </span>
                         {isAdmin && (
                           <button
