@@ -97,7 +97,14 @@ create policy "profiles_read_all" on public.profiles for select using (true);
 
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles for update
-  using (auth.uid() = id or public.is_admin());
+  using (auth.uid() = id or public.is_admin())
+  with check (
+    public.is_admin()
+    or (
+      auth.uid() = id
+      and role = (select p.role from public.profiles p where p.id = auth.uid())
+    )
+  );
 
 -- Cork Entries: Alle dürfen lesen; nur Angemeldete hinzufügen; nur Admin ändern/löschen
 drop policy if exists "entries_read_all" on public.cork_entries;

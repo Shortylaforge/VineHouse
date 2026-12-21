@@ -17,8 +17,8 @@ export function Navbar() {
   }, []);
 
   const navLinks = [
-    { href: "/", label: "3D-Konfigurator", icon: Box },
-    { href: "/collection", label: "Weinkeller", icon: Wine },
+    { href: "/", label: "Vogelhaus", icon: Box },
+    { href: "/collection", label: "Chronik", icon: Wine },
   ];
 
   return (
