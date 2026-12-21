@@ -141,8 +141,30 @@ export function ConfiguratorClient() {
       setUser(session?.user ?? null);
       void loadProfile(session?.user ?? null);
     });
+
+    // Realtime-Updates: neue Korken, Kommentare & Likes erscheinen live bei allen
+    const channel = supabase
+      .channel("vinehouse-live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "cork_entries" },
+        () => void loadAll()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "cork_comments" },
+        () => void loadAll()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "cork_likes" },
+        () => void loadAll()
+      )
+      .subscribe();
+
     return () => {
       sub.subscription.unsubscribe();
+      void supabase.removeChannel(channel);
     };
   }, [loadAll, loadProfile]);
 
@@ -310,6 +332,16 @@ export function ConfiguratorClient() {
     await supabase.from("cork_entries").delete().eq("id", entryId);
     await loadAll();
   };
+
+  const topContributors = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of entries) {
+      map.set(e.author_name, (map.get(e.author_name) ?? 0) + e.count);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+  }, [entries]);
 
   const storySummary = useMemo(() => {
     if (entries.length === 0) return null;
@@ -549,6 +581,23 @@ export function ConfiguratorClient() {
                 <p className="mt-2 rounded-lg bg-white/70 p-2.5 italic dark:bg-stone-900/60">
                   {storySummary.quoteText}
                 </p>
+              )}
+              {topContributors.length > 0 && (
+                <div className="mt-3 border-t border-amber-200/80 pt-3 dark:border-amber-800/60">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                    🏆 Top-Beitragende
+                  </p>
+                  <ul className="mt-1.5 space-y-1 text-xs">
+                    {topContributors.map(([name, total], i) => (
+                      <li key={name} className="flex justify-between">
+                        <span>
+                          {i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"} {name}
+                        </span>
+                        <span className="font-semibold">{total} Korken</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           ) : (

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, Component, type ReactNode } from "react";
-import { Canvas } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, Component, type ReactNode } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, Environment, OrbitControls } from "@react-three/drei";
+import type * as THREE from "three";
 import {
   CORK_LENGTH,
   CORK_RADIUS,
@@ -11,6 +12,44 @@ import {
 } from "@/lib/birdhouse/generator";
 import { createCorkGeometry, createCorkTexture } from "./Materials";
 import { Cork } from "./Cork";
+
+function PerchedBird({ position }: { position: [number, number, number] }) {
+  const groupRef = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (!groupRef.current) return;
+    groupRef.current.rotation.y = Math.sin(clock.elapsedTime * 1.4) * 0.25;
+    groupRef.current.position.y =
+      position[1] + Math.abs(Math.sin(clock.elapsedTime * 2.2)) * 0.12;
+  });
+  return (
+    <group ref={groupRef} position={position}>
+      {/* Körper */}
+      <mesh castShadow>
+        <sphereGeometry args={[0.95, 16, 16]} />
+        <meshStandardMaterial color="#f59e0b" roughness={0.6} />
+      </mesh>
+      {/* Kopf */}
+      <mesh position={[0, 0.85, 0.45]} castShadow>
+        <sphereGeometry args={[0.58, 16, 16]} />
+        <meshStandardMaterial color="#fbbf24" roughness={0.6} />
+      </mesh>
+      {/* Schnabel */}
+      <mesh position={[0, 0.82, 1.05]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[0.16, 0.42, 8]} />
+        <meshStandardMaterial color="#ea580c" roughness={0.5} />
+      </mesh>
+      {/* Augen */}
+      <mesh position={[-0.22, 0.96, 0.92]}>
+        <sphereGeometry args={[0.07, 8, 8]} />
+        <meshStandardMaterial color="#1c1917" />
+      </mesh>
+      <mesh position={[0.22, 0.96, 0.92]}>
+        <sphereGeometry args={[0.07, 8, 8]} />
+        <meshStandardMaterial color="#1c1917" />
+      </mesh>
+    </group>
+  );
+}
 
 interface SceneContentProps {
   model: BirdhouseModelData;
@@ -112,6 +151,17 @@ function SceneContent({
             opacity={visibleCount === 0 ? 0.45 : 1}
           />
         </mesh>
+
+        {/* Kleiner animierter Vogel zieht ein, sobald das Haus fertig ist (100%) */}
+        {isComplete && (
+          <PerchedBird
+            position={[
+              model.perch.position[0],
+              model.perch.position[1] + 1.15,
+              model.perch.position[2] + 0.6,
+            ]}
+          />
+        )}
 
         <ContactShadows
           position={[0, -0.5, 0]}
