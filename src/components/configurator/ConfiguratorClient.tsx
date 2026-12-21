@@ -74,6 +74,25 @@ export function ConfiguratorClient() {
   const [mood, setMood] = useState<CorkMood>("super");
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
+
+  const resetForm = () => {
+    setCount(2);
+    setOccasion("Feierabend");
+    setCustomOccasion("");
+    setMood("super");
+    setComment("");
+    setFormError(null);
+  };
 
   // Kommentar-UI pro Eintrag
   const [openCommentsFor, setOpenCommentsFor] = useState<string | null>(null);
@@ -258,6 +277,21 @@ export function ConfiguratorClient() {
 
   const handleAddEntry = async (e: FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      setFormError("Bitte eine gültige Anzahl zwischen 1 und 20 Korken eingeben.");
+      return;
+    }
+    if (occasion === "Sonstiges" && !customOccasion.trim()) {
+      setFormError("Bitte gib bei „Sonstiges“ einen kurzen Anlass an (max. 40 Zeichen).");
+      return;
+    }
+    if (comment.length > 280) {
+      setFormError("Kommentar darf maximal 280 Zeichen lang sein.");
+      return;
+    }
+
     if (!user) {
       setAuthModalOpen(true);
       return;
@@ -271,22 +305,23 @@ export function ConfiguratorClient() {
 
     const finalOccasion =
       occasion === "Sonstiges"
-        ? customOccasion.trim().slice(0, 40) || "Sonstiges"
+        ? customOccasion.trim().slice(0, 40)
         : occasion;
 
     const { error } = await supabase.from("cork_entries").insert({
       user_id: user.id,
       author_name: authorName,
-      count: Math.max(1, Math.min(50, count)),
+      count,
       occasion: finalOccasion,
       mood,
-      comment: comment.trim(),
+      comment: comment.trim().slice(0, 280),
     });
     setSubmitting(false);
     if (error) {
-      setDataError(error.message);
+      setFormError(error.message);
       return;
     }
+    showToast(`✅ ${count} ${count === 1 ? "Korken" : "Korken"} hinzugefügt!`);
     setComment("");
     setCustomOccasion("");
     setCount(2);
@@ -442,6 +477,32 @@ export function ConfiguratorClient() {
         </div>
       </div>
 
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 top-20 z-50 rounded-xl border border-emerald-300 bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+
+      {showOnboarding && !user && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <p>
+            <strong>So geht&apos;s:</strong> 1. Kurz anmelden → 2. Korken eintragen → 3. Gemeinsam das Vogelhaus füllen & ❤️-Likes sammeln!
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowOnboarding(false)}
+            className="rounded-lg px-2 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-200/70 dark:text-amber-200 dark:hover:bg-amber-900/50"
+            aria-label="Hinweis schließen"
+          >
+            Verstanden ✕
+          </button>
+        </div>
+      )}
+
       {dataError && (
         <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           {dataError}
@@ -469,7 +530,15 @@ export function ConfiguratorClient() {
             Kurzes Voting & optional eine kleine Geschichte zu eurem Abend:
           </p>
 
-          <form onSubmit={handleAddEntry} className="mt-4 space-y-4">
+          <form onSubmit={handleAddEntry} className="mt-4 space-y-4" noValidate>
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"
+              >
+                {formError}
+              </div>
+            )}
             <div>
               <label htmlFor="count" className="mb-1 block text-xs font-medium">
                 Wie viele Korken heute?
@@ -575,16 +644,28 @@ export function ConfiguratorClient() {
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              {user
-                ? `${count} ${count === 1 ? "Korken" : "Korken"} hinzufügen`
-                : "Anmelden & Korken hinzufügen"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-amber-700 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber-800 disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {submitting
+                  ? "Wird gespeichert…"
+                  : user
+                    ? `${count} ${count === 1 ? "Korken" : "Korken"} hinzufügen`
+                    : "Anmelden & Korken hinzufügen"}
+              </button>
+              <button
+                type="button"
+                onClick={resetForm}
+                className="min-h-[44px] rounded-xl border border-stone-300 px-3 text-xs font-medium text-stone-700 transition-colors hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+                title="Formular zurücksetzen"
+              >
+                Reset
+              </button>
+            </div>
           </form>
         </aside>
       </div>
@@ -637,7 +718,14 @@ export function ConfiguratorClient() {
           </h2>
 
           {loadingData ? (
-            <p className="mt-3 text-sm text-stone-500">Lade Einträge…</p>
+            <div className="mt-3 space-y-3" aria-busy="true" aria-label="Verlauf wird geladen">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-14 w-full animate-pulse rounded-xl bg-stone-100 dark:bg-stone-800"
+                />
+              ))}
+            </div>
           ) : entries.length === 0 ? (
             <p className="mt-3 text-sm text-stone-500">
               Noch keine Einträge — melde dich kurz an und füge die ersten Korken hinzu!

@@ -183,8 +183,82 @@ function SceneContent({
   );
 }
 
+function detectWebGL(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl2") ||
+      canvas.getContext("webgl") ||
+      canvas.getContext("experimental-webgl");
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
+function StaticBirdhouseFallback({
+  visibleCount,
+  totalCount,
+}: {
+  visibleCount: number;
+  totalCount: number;
+}) {
+  const pct = Math.min(100, Math.round((visibleCount / Math.max(1, totalCount)) * 100));
+  const wallFillHeight = Math.round((pct / 100) * 100);
+  return (
+    <div
+      className="flex h-full w-full flex-col items-center justify-center rounded-2xl border border-stone-200 bg-gradient-to-b from-sky-100 via-amber-50/60 to-stone-100 p-6 text-center dark:border-stone-800 dark:from-stone-900 dark:via-stone-950 dark:to-stone-900"
+      role="img"
+      aria-label={`Vogelhaus-Vorschau: ${visibleCount} von ${totalCount} Korken (${pct}%)`}
+    >
+      <svg viewBox="0 0 220 220" className="h-52 w-52 drop-shadow-md">
+        <defs>
+          <clipPath id="houseFillClip">
+            <rect x="45" y={190 - wallFillHeight * 1.1} width="130" height={wallFillHeight * 1.1 + 5} />
+          </clipPath>
+        </defs>
+        {/* Dach-Umriss */}
+        <polygon
+          points="110,24 25,96 195,96"
+          fill="#e7e5e4"
+          stroke="#92400e"
+          strokeWidth="4"
+          strokeLinejoin="round"
+        />
+        {/* Haus-Umriss */}
+        <rect
+          x="45"
+          y="96"
+          width="130"
+          height="94"
+          rx="6"
+          fill="#f5f5f4"
+          stroke="#92400e"
+          strokeWidth="4"
+        />
+        {/* Wachsende Kork-Füllung */}
+        <g clipPath="url(#houseFillClip)">
+          <rect x="45" y="96" width="130" height="94" fill="#d9a871" />
+          <polygon points="110,24 25,96 195,96" fill="#c28e54" />
+        </g>
+        {/* Einflugloch */}
+        <circle cx="110" cy="138" r="18" fill="#44403c" />
+        {/* Sitzstange */}
+        <rect x="103" y="160" width="14" height="6" rx="3" fill="#78350f" />
+      </svg>
+      <p className="mt-3 text-sm font-semibold text-stone-900 dark:text-stone-100">
+        {visibleCount} / {totalCount} Korken ({pct}%)
+      </p>
+      <p className="mt-1 max-w-xs text-xs text-stone-600 dark:text-stone-400">
+        2D-Vorschau aktiv (WebGL ist in diesem Browser nicht verfügbar).
+      </p>
+    </div>
+  );
+}
+
 class CanvasErrorBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; visibleCount: number; totalCount: number },
   { hasError: boolean }
 > {
   state = { hasError: false };
@@ -194,11 +268,10 @@ class CanvasErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-full w-full items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center dark:border-amber-900 dark:bg-amber-950/30">
-          <p className="text-sm text-amber-800 dark:text-amber-200">
-            3D-Ansicht konnte nicht geladen werden (WebGL erforderlich).
-          </p>
-        </div>
+        <StaticBirdhouseFallback
+          visibleCount={this.props.visibleCount}
+          totalCount={this.props.totalCount}
+        />
       );
     }
     return this.props.children;
@@ -225,21 +298,37 @@ export function CorkBirdhouseCanvas({
   onSelectCork,
 }: CorkBirdhouseCanvasProps) {
   const [mounted, setMounted] = useState(false);
+  const [webglOk, setWebglOk] = useState(true);
 
   useEffect(() => {
     setMounted(true);
+    setWebglOk(detectWebGL());
   }, []);
 
   if (!mounted) {
     return (
       <div className="flex h-full w-full animate-pulse items-center justify-center rounded-2xl bg-stone-200 dark:bg-stone-800">
-        <span className="text-sm text-stone-500">Vogelhaus wird geladen…</span>
+        <span className="text-sm font-medium text-stone-600 dark:text-stone-300">
+          Vogelhaus wird geladen…
+        </span>
       </div>
     );
   }
 
+  if (!webglOk) {
+    return (
+      <StaticBirdhouseFallback
+        visibleCount={visibleCount}
+        totalCount={model.counts.total}
+      />
+    );
+  }
+
   return (
-    <CanvasErrorBoundary>
+    <CanvasErrorBoundary
+      visibleCount={visibleCount}
+      totalCount={model.counts.total}
+    >
       <div className="relative h-full w-full overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-b from-sky-100 via-amber-50/40 to-stone-100 dark:border-stone-800 dark:from-stone-900 dark:via-stone-950 dark:to-stone-900">
         <Canvas
           shadows
