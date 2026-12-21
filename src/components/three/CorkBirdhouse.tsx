@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, Component, type ReactNode } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, Environment, OrbitControls } from "@react-three/drei";
-import type * as THREE from "three";
+import * as THREE from "three";
 import {
   CORK_LENGTH,
   CORK_RADIUS,
@@ -11,7 +11,7 @@ import {
   type CorkInstanceData,
 } from "@/lib/birdhouse/generator";
 import { createCorkGeometry, createCorkTexture } from "./Materials";
-import { Cork } from "./Cork";
+import { Cork, type PieceType } from "./Cork";
 
 function PerchedBird({ position }: { position: [number, number, number] }) {
   const groupRef = useRef<THREE.Group>(null);
@@ -54,6 +54,7 @@ function PerchedBird({ position }: { position: [number, number, number] }) {
 interface SceneContentProps {
   model: BirdhouseModelData;
   visibleCount: number;
+  pieceTypes: PieceType[];
   selectedCorkId: string | null;
   onSelectCork: (cork: CorkInstanceData | null) => void;
 }
@@ -61,11 +62,20 @@ interface SceneContentProps {
 function SceneContent({
   model,
   visibleCount,
+  pieceTypes,
   selectedCorkId,
   onSelectCork,
 }: SceneContentProps) {
   const geometry = useMemo(
     () => createCorkGeometry(CORK_RADIUS, CORK_LENGTH),
+    []
+  );
+  const capGeometry = useMemo(
+    () => new THREE.CylinderGeometry(1.18, 1.24, 0.55, 18),
+    []
+  );
+  const waterGeometry = useMemo(
+    () => new THREE.CylinderGeometry(1.08, 1.08, 0.9, 18),
     []
   );
   const textureWine = useMemo(() => createCorkTexture(true), []);
@@ -74,10 +84,12 @@ function SceneContent({
   useEffect(() => {
     return () => {
       geometry.dispose();
+      capGeometry.dispose();
+      waterGeometry.dispose();
       textureWine.dispose();
       textureNatural.dispose();
     };
-  }, [geometry, textureWine, textureNatural]);
+  }, [geometry, capGeometry, waterGeometry, textureWine, textureNatural]);
 
   const centerY = model.bounds.totalHeight / 2;
   const visibleCorks = model.corks.slice(0, visibleCount);
@@ -118,12 +130,15 @@ function SceneContent({
           </mesh>
         )}
 
-        {/* Bereits gesammelte Korken */}
+        {/* Bereits gesammelte Korken & Deckel */}
         {visibleCorks.map((cork, idx) => (
           <Cork
             key={cork.id}
             data={cork}
+            pieceType={pieceTypes[idx] ?? "cork"}
             geometry={geometry}
+            capGeometry={capGeometry}
+            waterGeometry={waterGeometry}
             texture={idx % 3 === 0 ? textureWine : textureNatural}
             isSelected={selectedCorkId === cork.id}
             onSelect={(c) => onSelectCork(c)}
@@ -281,6 +296,7 @@ class CanvasErrorBoundary extends Component<
 interface CorkBirdhouseCanvasProps {
   model: BirdhouseModelData;
   visibleCount: number;
+  pieceTypes?: PieceType[];
   selectedCork: CorkInstanceData | null;
   selectedCorkStory?: {
     author_name: string;
@@ -293,6 +309,7 @@ interface CorkBirdhouseCanvasProps {
 export function CorkBirdhouseCanvas({
   model,
   visibleCount,
+  pieceTypes = [],
   selectedCork,
   selectedCorkStory,
   onSelectCork,
@@ -339,6 +356,7 @@ export function CorkBirdhouseCanvas({
           <SceneContent
             model={model}
             visibleCount={visibleCount}
+            pieceTypes={pieceTypes}
             selectedCorkId={selectedCork?.id ?? null}
             onSelectCork={onSelectCork}
           />

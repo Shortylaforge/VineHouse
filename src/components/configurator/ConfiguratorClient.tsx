@@ -50,6 +50,13 @@ import {
   type DbProfile,
 } from "@/lib/supabase";
 import { CorkBirdhouseCanvas } from "@/components/three/CorkBirdhouse";
+import type { PieceType } from "@/components/three/Cork";
+
+function parsePieceType(occasion: string): { type: PieceType; cleanOccasion: string } {
+  if (occasion.startsWith("[cap] ")) return { type: "cap", cleanOccasion: occasion.slice(6) };
+  if (occasion.startsWith("[water] ")) return { type: "water", cleanOccasion: occasion.slice(8) };
+  return { type: "cork", cleanOccasion: occasion };
+}
 
 const OCCASIONS: string[] = [
   "Gartenparty",
@@ -84,6 +91,7 @@ export function ConfiguratorClient() {
 
   // 3D & Formular
   const [selectedCork, setSelectedCork] = useState<CorkInstanceData | null>(null);
+  const [pieceType, setPieceType] = useState<PieceType>("cork");
   const [count, setCount] = useState(2);
   const [occasion, setOccasion] = useState<string>("Feierabend");
   const [customOccasion, setCustomOccasion] = useState("");
@@ -211,6 +219,19 @@ export function ConfiguratorClient() {
   const isComplete = totalCorks >= goal;
   const isAdmin = profile?.role === "admin";
 
+  // Baut das Typ-Array für die 3D-Ansicht (Weinkorken / Kronkorken / Wasserdeckel)
+  const pieceTypes = useMemo(() => {
+    const arr: PieceType[] = [];
+    const chronological = [...entries].reverse();
+    for (const entry of chronological) {
+      const { type } = parsePieceType(entry.occasion);
+      for (let i = 0; i < entry.count; i++) {
+        arr.push(type);
+      }
+    }
+    return arr;
+  }, [entries]);
+
   // Verknüpft jeden 3D-Korken chronologisch mit dem zugehörigen Team-Eintrag
   const selectedCorkStory = useMemo(() => {
     if (!selectedCork) return null;
@@ -316,10 +337,13 @@ export function ConfiguratorClient() {
       user.email?.split("@")[0] ||
       "Team-Mitglied";
 
-    const finalOccasion =
+    const rawOccasion =
       occasion === "Sonstiges"
         ? customOccasion.trim().slice(0, 40)
         : occasion;
+    const prefix =
+      pieceType === "cap" ? "[cap] " : pieceType === "water" ? "[water] " : "";
+    const finalOccasion = `${prefix}${rawOccasion}`;
 
     const { error } = await supabase.from("cork_entries").insert({
       user_id: user.id,
@@ -537,6 +561,7 @@ export function ConfiguratorClient() {
             <CorkBirdhouseCanvas
               model={model}
               visibleCount={Math.min(totalCorks, goal)}
+              pieceTypes={pieceTypes}
               selectedCork={selectedCork}
               selectedCorkStory={selectedCorkStory}
               onSelectCork={setSelectedCork}
@@ -566,8 +591,34 @@ export function ConfiguratorClient() {
               </div>
             )}
             <div>
+              <p className="mb-1.5 text-xs font-medium">Was möchtest du verbauen?</p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "cork", label: "🍷 Korken" },
+                    { id: "cap", label: "🍺 Kronkorken" },
+                    { id: "water", label: "💧 Deckel" },
+                  ] as { id: PieceType; label: string }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setPieceType(item.id)}
+                    className={`min-h-[44px] rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
+                      pieceType === item.id
+                        ? "border-amber-600 bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200"
+                        : "border-stone-200 text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
               <label htmlFor="count" className="mb-1 block text-xs font-medium">
-                Wie viele Korken heute?
+                Wie viele heute?
               </label>
               <div className="flex items-center gap-2">
                 <input
