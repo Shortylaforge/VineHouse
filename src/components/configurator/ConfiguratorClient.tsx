@@ -426,7 +426,7 @@ export function ConfiguratorClient() {
   }, [entries]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-6xl overflow-x-hidden px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8">
       {/* Kopfzeile mit Fortschritt & Login-Button */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
@@ -533,7 +533,7 @@ export function ConfiguratorClient() {
               🖱️ Ziehen = Drehen · Scrollen = Zoomen
             </span>
           </div>
-          <div className="h-[400px] w-full p-2 sm:h-[480px]">
+          <div className="h-[320px] w-full p-2 sm:h-[440px] lg:h-[480px]">
             <CorkBirdhouseCanvas
               model={model}
               visibleCount={Math.min(totalCorks, goal)}
@@ -584,7 +584,7 @@ export function ConfiguratorClient() {
                     key={n}
                     type="button"
                     onClick={() => setCount(n)}
-                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                    className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
                       count === n
                         ? "border-amber-600 bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200"
                         : "border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
@@ -609,7 +609,7 @@ export function ConfiguratorClient() {
                     key={item}
                     type="button"
                     onClick={() => setOccasion(item)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    className={`min-h-[40px] rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                       occasion === item
                         ? "border-amber-600 bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200"
                         : "border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
@@ -644,7 +644,7 @@ export function ConfiguratorClient() {
                     key={m}
                     type="button"
                     onClick={() => setMood(m)}
-                    className={`rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-[44px] rounded-lg border py-2 text-xs font-medium transition-colors ${
                       mood === m
                         ? "border-amber-600 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
                         : "border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800"
@@ -980,6 +980,28 @@ export function ConfiguratorClient() {
           </div>
         </div>
       )}
+      {/* Kompakte mobile Schnell-Leiste unten (nur auf Smartphones/Tablets) */}
+      <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-stone-200 bg-white/95 px-4 py-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] backdrop-blur dark:border-stone-800 dark:bg-stone-950/95 lg:hidden">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold text-stone-900 dark:text-stone-100">
+            {totalCorks} / {goal} Korken ({percent}%)
+          </p>
+          <p className="truncate text-[11px] text-stone-500">
+            {isComplete ? "Fertig gebaut!" : `Noch ${Math.max(0, goal - totalCorks)} bis zum Ziel`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            document
+              .getElementById("cork-form-card")
+              ?.scrollIntoView({ behavior: "smooth" })
+          }
+          className="min-h-[44px] shrink-0 rounded-xl bg-amber-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-800"
+        >
+          + Korken
+        </button>
+      </div>
     </div>
   );
 }
