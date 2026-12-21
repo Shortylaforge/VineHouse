@@ -86,6 +86,11 @@ alter table public.cork_entries enable row level security;
 alter table public.cork_comments enable row level security;
 alter table public.cork_likes enable row level security;
 
+-- Explizite Tabellen-Rechte für anon (lesen) & authenticated (lesen + schreiben)
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.cork_entries, public.cork_comments, public.cork_likes to anon, authenticated;
+grant insert, update, delete on public.profiles, public.cork_entries, public.cork_comments, public.cork_likes to authenticated;
+
 -- Profiles: Jeder darf Anzeigenamen lesen; nur eigener User darf Namen ändern; Admin alles
 drop policy if exists "profiles_read_all" on public.profiles;
 create policy "profiles_read_all" on public.profiles for select using (true);
