@@ -3,18 +3,12 @@
 import { useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import {
-  CORK_LENGTH,
-  CORK_RADIUS,
-  type CorkInstanceData,
-} from "@/lib/birdhouse/generator";
+import { type CorkInstanceData } from "@/lib/birdhouse/generator";
 
 interface CorkProps {
   data: CorkInstanceData;
-  geometry: THREE.CylinderGeometry;
+  geometry: THREE.BufferGeometry;
   texture: THREE.CanvasTexture;
-  explode: number;
-  porosity: number;
   isSelected: boolean;
   onSelect: (cork: CorkInstanceData) => void;
 }
@@ -23,35 +17,19 @@ export function Cork({
   data,
   geometry,
   texture,
-  explode,
-  porosity,
   isSelected,
   onSelect,
 }: CorkProps) {
   const meshRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
 
-  const targetX = data.position[0] + data.explodeOffset[0] * explode;
-  const targetY = data.position[1] + data.explodeOffset[1] * explode;
-  const targetZ = data.position[2] + data.explodeOffset[2] * explode;
-
+  // Sanftes Einblenden/Pop-in wenn ein neuer Korken hinzukommt
   useFrame((_, delta) => {
     if (!meshRef.current) return;
     const t = Math.min(1, delta * 8);
-    meshRef.current.position.x = THREE.MathUtils.lerp(
-      meshRef.current.position.x,
-      targetX,
-      t
-    );
-    meshRef.current.position.y = THREE.MathUtils.lerp(
-      meshRef.current.position.y,
-      targetY,
-      t
-    );
-    meshRef.current.position.z = THREE.MathUtils.lerp(
-      meshRef.current.position.z,
-      targetZ,
-      t
+    const targetScale = hovered ? 1.04 : 1;
+    meshRef.current.scale.setScalar(
+      THREE.MathUtils.lerp(meshRef.current.scale.x, targetScale, t)
     );
   });
 
@@ -60,13 +38,12 @@ export function Cork({
     onSelect(data);
   };
 
-  // Leichte Helligkeitsvariation pro Korken für natürlichen Look
-  const shade = Math.min(1.15, Math.max(0.75, data.colorShade));
+  const shade = Math.min(1.06, Math.max(0.92, data.colorShade));
   const color = isSelected
-    ? "#fbbf24"
+    ? "#fde68a"
     : hovered
-      ? "#fde68a"
-      : new THREE.Color(shade, shade * 0.98, shade * 0.95);
+      ? "#fef3c7"
+      : new THREE.Color(shade, shade * 0.99, shade * 0.97);
 
   return (
     <mesh
@@ -74,6 +51,7 @@ export function Cork({
       geometry={geometry}
       position={data.position}
       rotation={data.rotation}
+      scale={0.01}
       castShadow
       receiveShadow
       onClick={handleClick}
@@ -86,12 +64,11 @@ export function Cork({
         setHovered(false);
         document.body.style.cursor = "auto";
       }}
-      userData={{ corkId: data.id, radius: CORK_RADIUS, length: CORK_LENGTH }}
     >
       <meshStandardMaterial
         map={texture}
         color={color}
-        roughness={0.72 + porosity * 0.23}
+        roughness={0.82}
         metalness={0}
       />
     </mesh>

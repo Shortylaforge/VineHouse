@@ -1,494 +1,337 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import {
-  Camera,
-  Check,
-  Download,
-  Hammer,
-  Layers,
-  RotateCcw,
-  Share2,
-  SlidersHorizontal,
-  Wine,
-  X,
-} from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { BookOpen, Plus, RotateCcw, Sparkles, Wine } from "lucide-react";
 import {
   generateCorkBirdhouse,
-  VARIANT_COLORS,
   type CorkInstanceData,
 } from "@/lib/birdhouse/generator";
+import { DEFAULT_BIRDHOUSE_PARAMS } from "@/lib/birdhouse/params";
 import {
-  paramsToQueryString,
-  queryStringToParams,
-  type CorkVariant,
-  type RoofShape,
-} from "@/lib/birdhouse/params";
-import { useBirdhouseStore } from "@/lib/store/birdhouseStore";
-import { useCorkStore } from "@/lib/store/corkStore";
+  MOOD_LABEL,
+  OCCASION_EMOJI,
+  useCorkStore,
+  type CorkMood,
+  type CorkOccasion,
+} from "@/lib/store/corkStore";
 import { CorkBirdhouseCanvas } from "@/components/three/CorkBirdhouse";
 
+const OCCASIONS: CorkOccasion[] = [
+  "Gartenparty",
+  "Feierabend",
+  "Urlaub",
+  "Wochenende",
+  "Geburtstag",
+];
+
+const MOODS: CorkMood[] = ["super", "gut", "entspannt"];
+
 export function ConfiguratorClient() {
-  const { params, setParam, setParams, resetParams } = useBirdhouseStore();
-  const corkItems = useCorkStore((s) => s.items);
-  const stockCount = useMemo(
-    () => corkItems.reduce((sum, i) => sum + i.quantity, 0),
-    [corkItems]
-  );
+  const entries = useCorkStore((s) => s.entries);
+  const addEntry = useCorkStore((s) => s.addEntry);
+  const clearAll = useCorkStore((s) => s.clearAll);
+
   const [selectedCork, setSelectedCork] = useState<CorkInstanceData | null>(null);
-  const [activeTab, setActiveTab] = useState<"controls" | "recipe">("controls");
-  const [copied, setCopied] = useState(false);
-  const exportFnRef = useRef<(() => string | null) | null>(null);
+  const [author, setAuthor] = useState("");
+  const [count, setCount] = useState(2);
+  const [occasion, setOccasion] = useState<CorkOccasion>("Feierabend");
+  const [mood, setMood] = useState<CorkMood>("super");
+  const [comment, setComment] = useState("");
 
-  // Query-Parameter beim ersten Laden übernehmen
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.has("w") || sp.has("d") || sp.has("h") || sp.has("r")) {
-      setParams(queryStringToParams(sp));
-    }
-  }, [setParams]);
+  // Festes, harmonisches Vogelhaus-Grundmodell (kein komplizierter Simulator)
+  const model = useMemo(
+    () =>
+      generateCorkBirdhouse({
+        ...DEFAULT_BIRDHOUSE_PARAMS,
+        width: 3,
+        depth: 3,
+        height: 5,
+        roofShape: "gable",
+      }),
+    []
+  );
 
-  const model = useMemo(() => generateCorkBirdhouse(params), [params]);
+  const totalCorks = useMemo(
+    () => entries.reduce((sum, e) => sum + e.count, 0),
+    [entries]
+  );
+  const goal = model.counts.total;
+  const percent = Math.min(100, Math.round((totalCorks / Math.max(1, goal)) * 100));
+  const isComplete = totalCorks >= goal;
 
-  const enoughStock = stockCount >= model.counts.total;
-  const missingCorks = Math.max(0, model.counts.total - stockCount);
-
-  const handleShare = async () => {
-    const url = `${window.location.origin}/?${paramsToQueryString(params)}`;
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    addEntry({
+      author: author.trim() || "Jemand aus dem Team",
+      count: Math.max(1, Math.min(20, count)),
+      occasion,
+      mood,
+      comment: comment.trim(),
+    });
+    setComment("");
+    setCount(2);
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            app: "CorkNest",
-            params,
-            counts: model.counts,
-            boundsCm: model.bounds,
-          },
-          null,
-          2
-        ),
-      ],
-      { type: "application/json" }
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "corknest-konfiguration.json";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  // Kleine Geschichte aus dem zeitlichen Verlauf ableiten
+  const storySummary = useMemo(() => {
+    if (entries.length === 0) return null;
+    const chronological = [...entries].reverse();
+    const first = chronological[0];
+    const topOccasion = Array.from(
+      entries.reduce((map, e) => {
+        map.set(e.occasion, (map.get(e.occasion) ?? 0) + e.count);
+        return map;
+      }, new Map<CorkOccasion, number>())
+    ).sort((a, b) => b[1] - a[1])[0]?.[0];
 
-  const handleScreenshot = () => {
-    const dataUrl = exportFnRef.current?.();
-    if (!dataUrl) return;
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = "corknest-vogelhaus.png";
-    a.click();
-  };
+    const withComment = chronological.filter((e) => e.comment.length > 0);
+    const quote = withComment[withComment.length - 1];
+
+    return {
+      startText: first
+        ? `Angefangen hat alles mit ${first.author} (${first.count} Korken, Anlass: ${first.occasion}).`
+        : "",
+      occasionText: topOccasion
+        ? `Am meisten getrunken wurde bei: ${OCCASION_EMOJI[topOccasion]} ${topOccasion}.`
+        : "",
+      quoteText: quote ? `„${quote.comment}“ — ${quote.author}` : "",
+    };
+  }, [entries]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      {/* Kopfzeile mit Schnellaktionen */}
-      <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      {/* Kopfzeile mit Fortschritt */}
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
-            Prozeduraler 3D-Konfigurator
+            Unser gemeinsames Korken-Vogelhaus
           </h1>
-          <p className="text-sm text-stone-600 dark:text-stone-400">
-            Drehen, zoomen und einzelnen Korken anklicken — jedes Modell wird live aus{" "}
-            <strong className="text-amber-700 dark:text-amber-400">
-              {model.counts.total} Weinkorken
-            </strong>{" "}
-            erzeugt.
+          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+            Stück für Stück entsteht aus unseren schönsten Abenden, Gartenpartys und Urlauben ein echtes Vogelhaus.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setParam("explode", params.explode > 0 ? 0 : 1)}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-              params.explode > 0
-                ? "border-amber-600 bg-amber-600 text-white"
-                : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-            }`}
-          >
-            <Layers className="h-4 w-4" />
-            Explosionsansicht
-          </button>
-
-          <button
-            type="button"
-            onClick={handleScreenshot}
-            className="flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-          >
-            <Camera className="h-4 w-4" />
-            PNG
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-          >
-            <Download className="h-4 w-4" />
-            JSON
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShare}
-            className="flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700"
-          >
-            {copied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-            {copied ? "Link kopiert!" : "Teilen"}
-          </button>
+        <div className="w-full sm:w-64">
+          <div className="mb-1 flex items-center justify-between text-xs font-semibold">
+            <span className="text-stone-600 dark:text-stone-400">
+              {isComplete ? "Fertig gebaut! 🎉" : "Fortschritt"}
+            </span>
+            <span className="text-amber-700 dark:text-amber-400">
+              {totalCorks} / {goal} Korken ({percent}%)
+            </span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
+            <div
+              className={`h-full transition-all duration-500 ${
+                isComplete ? "bg-emerald-500" : "bg-amber-500"
+              }`}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Hauptbereich: 3D-Canvas + Sidebar */}
+      {/* Hauptbereich: 3D-Haus links, Korken hinzufügen rechts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 lg:col-span-8">
-          <div className="h-[460px] w-full sm:h-[580px]">
-            <CorkBirdhouseCanvas
-              model={model}
-              params={params}
-              selectedCork={selectedCork}
-              onSelectCork={setSelectedCork}
-              onExportReady={(fn) => {
-                exportFnRef.current = fn;
-              }}
-            />
-          </div>
-
-          {/* Statistik-Leiste */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900">
-              <p className="text-xs text-stone-500 dark:text-stone-400">Gesamt</p>
-              <p className="text-xl font-bold text-stone-900 dark:text-stone-100">
-                {model.counts.total} Korken
-              </p>
-            </div>
-            <div className="rounded-xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900">
-              <p className="text-xs text-stone-500 dark:text-stone-400">Boden / Wände / Dach</p>
-              <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                {model.counts.floor} / {model.counts.walls} / {model.counts.roof}
-              </p>
-            </div>
-            <div className="rounded-xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900">
-              <p className="text-xs text-stone-500 dark:text-stone-400">Außenmaße (B×T×H)</p>
-              <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                {model.bounds.width.toFixed(0)} × {model.bounds.depth.toFixed(0)} ×{" "}
-                {model.bounds.totalHeight.toFixed(0)} cm
-              </p>
-            </div>
-            <Link
-              href="/collection"
-              className={`rounded-xl border p-3 transition-colors ${
-                enoughStock
-                  ? "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30"
-                  : "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
-              }`}
-            >
-              <p className="flex items-center gap-1 text-xs font-medium text-stone-600 dark:text-stone-400">
-                <Wine className="h-3.5 w-3.5" /> Mein Weinkeller
-              </p>
-              <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                {enoughStock
-                  ? `${stockCount} vorhanden (reicht!)`
-                  : `${stockCount} da (${missingCorks} fehlen)`}
-              </p>
-            </Link>
-          </div>
+        <div className="h-[420px] w-full sm:h-[520px] lg:col-span-7">
+          <CorkBirdhouseCanvas
+            model={model}
+            visibleCount={Math.min(totalCorks, goal)}
+            selectedCork={selectedCork}
+            onSelectCork={setSelectedCork}
+          />
         </div>
 
-        {/* Rechte Steuerleiste */}
-        <aside className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:col-span-4">
-          <div className="mb-4 flex gap-1 rounded-lg bg-stone-100 p-1 dark:bg-stone-800">
-            <button
-              type="button"
-              onClick={() => setActiveTab("controls")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
-                activeTab === "controls"
-                  ? "bg-white text-stone-900 shadow-sm dark:bg-stone-950 dark:text-stone-100"
-                  : "text-stone-600 hover:text-stone-900 dark:text-stone-400"
-              }`}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              Parameter
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("recipe")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
-                activeTab === "recipe"
-                  ? "bg-white text-stone-900 shadow-sm dark:bg-stone-950 dark:text-stone-100"
-                  : "text-stone-600 hover:text-stone-900 dark:text-stone-400"
-              }`}
-            >
-              <Hammer className="h-4 w-4" />
-              Bauanleitung
-            </button>
-          </div>
+        <aside className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:col-span-5">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-stone-900 dark:text-stone-100">
+            <Wine className="h-5 w-5 text-amber-600" />
+            Korken hinzufügen
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+            Wie viele Flaschen waren es heute? Kurzes Voting & optional eine kleine Geschichte:
+          </p>
 
-          {activeTab === "controls" ? (
-            <div className="space-y-4">
-              {/* Maße */}
-              <div className="space-y-3">
-                <label className="block">
-                  <div className="mb-1 flex justify-between text-xs font-medium">
-                    <span>Breite (Korken)</span>
-                    <span className="text-amber-700 dark:text-amber-400">{params.width}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={3}
-                    max={6}
-                    step={1}
-                    value={params.width}
-                    onChange={(e) => setParam("width", Number(e.target.value))}
-                    className="w-full accent-amber-600"
-                  />
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <label htmlFor="author" className="mb-1 block text-xs font-medium">
+                  Dein Name (optional)
                 </label>
-
-                <label className="block">
-                  <div className="mb-1 flex justify-between text-xs font-medium">
-                    <span>Tiefe (Korken)</span>
-                    <span className="text-amber-700 dark:text-amber-400">{params.depth}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={3}
-                    max={6}
-                    step={1}
-                    value={params.depth}
-                    onChange={(e) => setParam("depth", Number(e.target.value))}
-                    className="w-full accent-amber-600"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="mb-1 flex justify-between text-xs font-medium">
-                    <span>Höhe (Lagen)</span>
-                    <span className="text-amber-700 dark:text-amber-400">{params.height}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={8}
-                    step={1}
-                    value={params.height}
-                    onChange={(e) => setParam("height", Number(e.target.value))}
-                    className="w-full accent-amber-600"
-                  />
-                </label>
-              </div>
-
-              <hr className="border-stone-200 dark:border-stone-800" />
-
-              {/* Ausrichtung */}
-              <div>
-                <p className="mb-2 text-xs font-medium">Korken-Ausrichtung</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["horizontal", "vertical"] as const).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      onClick={() => setParam("orientation", o)}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
-                        params.orientation === o
-                          ? "border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                          : "border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800"
-                      }`}
-                    >
-                      {o === "horizontal" ? "Horizontal" : "Vertikal"}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Dachform */}
-              <div>
-                <p className="mb-2 text-xs font-medium">Dachform</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: "gable", label: "Giebel" },
-                      { id: "shed", label: "Pult" },
-                      { id: "flat", label: "Flach" },
-                    ] as { id: RoofShape; label: string }[]
-                  ).map((roof) => (
-                    <button
-                      key={roof.id}
-                      type="button"
-                      onClick={() => setParam("roofShape", roof.id)}
-                      className={`rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${
-                        params.roofShape === roof.id
-                          ? "border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                          : "border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800"
-                      }`}
-                    >
-                      {roof.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Einflugloch */}
-              <div className="space-y-3">
-                <label className="block">
-                  <div className="mb-1 flex justify-between text-xs font-medium">
-                    <span>Einflugloch Ø (cm)</span>
-                    <span className="text-amber-700 dark:text-amber-400">
-                      {params.holeDiameterCm.toFixed(1)} cm
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2.5}
-                    max={4.0}
-                    step={0.1}
-                    value={params.holeDiameterCm}
-                    onChange={(e) =>
-                      setParam("holeDiameterCm", Number(e.target.value))
-                    }
-                    className="w-full accent-amber-600"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="mb-1 flex justify-between text-xs font-medium">
-                    <span>Einflugloch-Höhe</span>
-                    <span className="text-amber-700 dark:text-amber-400">
-                      {Math.round(params.holeHeightRatio * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.45}
-                    max={0.78}
-                    step={0.01}
-                    value={params.holeHeightRatio}
-                    onChange={(e) =>
-                      setParam("holeHeightRatio", Number(e.target.value))
-                    }
-                    className="w-full accent-amber-600"
-                  />
-                </label>
-              </div>
-
-              <hr className="border-stone-200 dark:border-stone-800" />
-
-              {/* Material & Porosität */}
-              <div>
-                <p className="mb-2 text-xs font-medium">Kork-Variante</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["natural", "dark", "aged"] as CorkVariant[]).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setParam("variant", v)}
-                      className={`flex flex-col items-center gap-1 rounded-lg border p-2 text-[11px] font-medium transition-colors ${
-                        params.variant === v
-                          ? "border-amber-600 bg-amber-50 dark:bg-amber-950/40"
-                          : "border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800"
-                      }`}
-                    >
-                      <span
-                        className="h-4 w-full rounded"
-                        style={{ backgroundColor: VARIANT_COLORS[v].base }}
-                      />
-                      <span>{v === "natural" ? "Natur" : v === "dark" ? "Dunkel" : "Gealtert"}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="block">
-                <div className="mb-1 flex justify-between text-xs font-medium">
-                  <span>Porosität (glatt → porös)</span>
-                  <span className="text-amber-700 dark:text-amber-400">
-                    {Math.round(params.porosity * 100)}%
-                  </span>
-                </div>
                 <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={params.porosity}
-                  onChange={(e) => setParam("porosity", Number(e.target.value))}
-                  className="w-full accent-amber-600"
+                  id="author"
+                  placeholder="z. B. Anna"
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
                 />
-              </label>
-
-              <button
-                type="button"
-                onClick={resetParams}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-300 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Zurücksetzen
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4 text-sm text-stone-700 dark:text-stone-300">
-              <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30">
-                <p className="font-semibold text-amber-900 dark:text-amber-200">
-                  Materialliste für dein Design
-                </p>
-                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs">
-                  <li>{model.counts.total} saubere, trockene Weinkorken</li>
-                  <li>Wetterfester, ungiftiger Kleber (Outdoor-/Heißkleber)</li>
-                  <li>1 Holzstäbchen / stabiler Zweig (ca. 6 cm lang)</li>
-                  <li>Optional: Draht oder Schnur zum Aufhängen</li>
-                </ul>
               </div>
-
-              <ol className="space-y-2.5 text-xs leading-relaxed">
-                <li>
-                  <strong className="text-stone-900 dark:text-stone-100">
-                    1. Boden ({model.counts.floor} Korken):
-                  </strong>{" "}
-                  Korken dicht nebeneinander auf einer ebenen Unterlage verkleben. Für extra Stabilität kann quer eine zweite Lage ergänzt werden.
-                </li>
-                <li>
-                  <strong className="text-stone-900 dark:text-stone-100">
-                    2. Wände ({model.counts.walls} Korken):
-                  </strong>{" "}
-                  Reihe für Reihe {params.orientation === "horizontal" ? "waagerecht im Mauerverband (versetzt)" : "senkrecht dicht an dicht"} auf den Boden kleben.
-                </li>
-                <li>
-                  <strong className="text-stone-900 dark:text-stone-100">
-                    3. Einflugloch ({params.holeDiameterCm.toFixed(1)} cm):
-                  </strong>{" "}
-                  Auf der Vorderseite auf ca. {Math.round(params.holeHeightRatio * 100)}% Höhe eine Öffnung aussparen (optimal für Meisen: 2,8–3,2 cm).
-                </li>
-                <li>
-                  <strong className="text-stone-900 dark:text-stone-100">
-                    4. Sitzstange:
-                  </strong>{" "}
-                  Den Zweig direkt unter dem Einflugloch festkleben.
-                </li>
-                <li>
-                  <strong className="text-stone-900 dark:text-stone-100">
-                    5. Dach ({model.counts.roof} Korken):
-                  </strong>{" "}
-                  Als {params.roofShape === "gable" ? "Giebeldach" : params.roofShape === "shed" ? "Pultdach" : "Flachdach"} mit kleinem Überstand verkleben, damit Regen gut abläuft.
-                </li>
-              </ol>
+              <div>
+                <label htmlFor="count" className="mb-1 block text-xs font-medium">
+                  Anzahl
+                </label>
+                <input
+                  id="count"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={count}
+                  onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-amber-700 dark:border-stone-700 dark:bg-stone-950 dark:text-amber-400"
+                />
+              </div>
             </div>
+
+            {/* Frage 1: Anlass */}
+            <div>
+              <p className="mb-1.5 text-xs font-medium">
+                1. Was war der Anlass?
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {OCCASIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setOccasion(item)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      occasion === item
+                        ? "border-amber-600 bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200"
+                        : "border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+                    }`}
+                  >
+                    {OCCASION_EMOJI[item]} {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Frage 2: Stimmung */}
+            <div>
+              <p className="mb-1.5 text-xs font-medium">
+                2. Wie war die Stimmung?
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {MOODS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMood(m)}
+                    className={`rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                      mood === m
+                        ? "border-amber-600 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                        : "border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800"
+                    }`}
+                  >
+                    {MOOD_LABEL[m].emoji} {MOOD_LABEL[m].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Optionaler Kommentar */}
+            <div>
+              <label htmlFor="comment" className="mb-1 block text-xs font-medium">
+                Kleiner Kommentar (optional)
+              </label>
+              <textarea
+                id="comment"
+                rows={2}
+                placeholder="z. B. Schöne Gartenparty mit drei Flaschen Rotwein…"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                className="w-full resize-none rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700"
+            >
+              <Plus className="h-4 w-4" />
+              {count} {count === 1 ? "Korken" : "Korken"} hinzufügen
+            </button>
+          </form>
+
+          {entries.length > 0 && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Haus wieder leeren (0 Korken)
+            </button>
           )}
         </aside>
       </div>
+
+      {/* Geschichte & zeitlicher Verlauf */}
+      <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 dark:border-amber-900/60 dark:bg-amber-950/20 lg:col-span-5">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-amber-900 dark:text-amber-200">
+            <Sparkles className="h-4 w-4" />
+            Die kleine Geschichte unseres Hauses
+          </h2>
+          {storySummary ? (
+            <div className="mt-3 space-y-2 text-sm text-amber-950/85 dark:text-amber-100/85">
+              <p>{storySummary.startText}</p>
+              <p>{storySummary.occasionText}</p>
+              {storySummary.quoteText && (
+                <p className="mt-2 rounded-lg bg-white/70 p-2.5 italic dark:bg-stone-900/60">
+                  {storySummary.quoteText}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-amber-900/70 dark:text-amber-200/70">
+              Sobald die ersten Korken eingetragen sind, entsteht hier automatisch eine kleine Geschichte aus euren Anlässen, Stimmungen und Kommentaren.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900 lg:col-span-7">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-stone-900 dark:text-stone-100">
+            <BookOpen className="h-4 w-4 text-amber-600" />
+            Verlauf ({entries.length})
+          </h2>
+
+          {entries.length === 0 ? (
+            <p className="mt-3 text-sm text-stone-500">
+              Noch keine Einträge — fang einfach oben mit deinen ersten Korken an!
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">
+              {entries.map((entry) => (
+                <li key={entry.id} className="py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-stone-900 dark:text-stone-100">
+                      {OCCASION_EMOJI[entry.occasion]}{" "}
+                      <strong>{entry.author}</strong> hat{" "}
+                      <strong className="text-amber-700 dark:text-amber-400">
+                        {entry.count} {entry.count === 1 ? "Korken" : "Korken"}
+                      </strong>{" "}
+                      hinzugefügt
+                    </span>
+                    <span className="text-xs text-stone-500">
+                      {MOOD_LABEL[entry.mood].emoji} {entry.occasion} ·{" "}
+                      {new Intl.DateTimeFormat("de-DE", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }).format(new Date(entry.createdAt))}
+                    </span>
+                  </div>
+                  {entry.comment && (
+                    <p className="mt-1 text-xs italic text-stone-600 dark:text-stone-400">
+                      „{entry.comment}“
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

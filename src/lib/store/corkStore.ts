@@ -3,68 +3,73 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export interface LocalCorkItem {
-  id: string;
-  winery: string;
-  vintage: number | null;
-  quantity: number;
-  variant: "natural" | "dark" | "aged";
-  notes: string | null;
-}
+export type CorkOccasion =
+  | "Gartenparty"
+  | "Feierabend"
+  | "Urlaub"
+  | "Wochenende"
+  | "Geburtstag";
 
-const DEFAULT_ITEMS: LocalCorkItem[] = [
-  {
-    id: "seed-1",
-    winery: "Marqués de Riscal (Rioja)",
-    vintage: 2019,
-    quantity: 28,
-    variant: "natural",
-    notes: "Klassischer Naturkork, feinporig",
-  },
-  {
-    id: "seed-2",
-    winery: "Weingut Dr. Loosen (Mosel)",
-    vintage: 2021,
-    quantity: 22,
-    variant: "aged",
-    notes: "Leicht gedunkelt durch Kellerlagerung",
-  },
-  {
-    id: "seed-3",
-    winery: "Château Margaux",
-    vintage: 2016,
-    quantity: 14,
-    variant: "dark",
-    notes: "Tiefrot gefärbte Unterseite",
-  },
-];
+export type CorkMood = "super" | "gut" | "entspannt";
+
+export interface CorkEntry {
+  id: string;
+  createdAt: string;
+  author: string;
+  count: number;
+  occasion: CorkOccasion;
+  mood: CorkMood;
+  comment: string;
+}
 
 interface CorkStore {
-  items: LocalCorkItem[];
-  addItem: (item: Omit<LocalCorkItem, "id">) => void;
-  deleteItem: (id: string) => void;
-  totalCount: () => number;
+  entries: CorkEntry[];
+  addEntry: (entry: Omit<CorkEntry, "id" | "createdAt">) => void;
+  removeEntry: (id: string) => void;
+  clearAll: () => void;
 }
 
+/**
+ * Startet bewusst leer (0 Korken), damit man die Entstehung des Hauses
+ * gemeinsam Schritt für Schritt mitverfolgen kann.
+ */
 export const useCorkStore = create<CorkStore>()(
   persist(
-    (set, get) => ({
-      items: DEFAULT_ITEMS,
-      addItem: (item) =>
+    (set) => ({
+      entries: [],
+      addEntry: (entry) =>
         set((state) => ({
-          items: [
-            { ...item, id: `cork-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
-            ...state.items,
+          entries: [
+            {
+              ...entry,
+              id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              createdAt: new Date().toISOString(),
+            },
+            ...state.entries,
           ],
         })),
-      deleteItem: (id) =>
+      removeEntry: (id) =>
         set((state) => ({
-          items: state.items.filter((i) => i.id !== id),
+          entries: state.entries.filter((e) => e.id !== id),
         })),
-      totalCount: () => get().items.reduce((sum, i) => sum + i.quantity, 0),
+      clearAll: () => set({ entries: [] }),
     }),
     {
-      name: "corknest-collection-v1",
+      name: "vinehouse-story-v2",
     }
   )
 );
+
+export const OCCASION_EMOJI: Record<CorkOccasion, string> = {
+  Gartenparty: "🌿",
+  Feierabend: "🌇",
+  Urlaub: "☀️",
+  Wochenende: "🥂",
+  Geburtstag: "🎉",
+};
+
+export const MOOD_LABEL: Record<CorkMood, { label: string; emoji: string }> = {
+  super: { label: "Großartig", emoji: "😄" },
+  gut: { label: "Schön", emoji: "🙂" },
+  entspannt: { label: "Entspannt", emoji: "😌" },
+};
