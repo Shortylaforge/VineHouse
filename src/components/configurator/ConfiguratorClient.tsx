@@ -26,25 +26,19 @@ import {
   type RoofShape,
 } from "@/lib/birdhouse/params";
 import { useBirdhouseStore } from "@/lib/store/birdhouseStore";
+import { useCorkStore } from "@/lib/store/corkStore";
 import { CorkBirdhouseCanvas } from "@/components/three/CorkBirdhouse";
-import type { AuthUser } from "@/lib/auth";
 
-interface ConfiguratorClientProps {
-  user: AuthUser | null;
-  stockCount: number;
-}
-
-export function ConfiguratorClient({
-  user,
-  stockCount,
-}: ConfiguratorClientProps) {
+export function ConfiguratorClient() {
   const { params, setParam, setParams, resetParams } = useBirdhouseStore();
+  const corkItems = useCorkStore((s) => s.items);
+  const stockCount = useMemo(
+    () => corkItems.reduce((sum, i) => sum + i.quantity, 0),
+    [corkItems]
+  );
   const [selectedCork, setSelectedCork] = useState<CorkInstanceData | null>(null);
   const [activeTab, setActiveTab] = useState<"controls" | "recipe">("controls");
   const [copied, setCopied] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(
-    Boolean(user && !user.onboarded)
-  );
   const exportFnRef = useRef<(() => string | null) | null>(null);
 
   // Query-Parameter beim ersten Laden übernehmen
@@ -98,17 +92,6 @@ export function ConfiguratorClient({
     a.href = dataUrl;
     a.download = "corknest-vogelhaus.png";
     a.click();
-  };
-
-  const dismissOnboarding = async () => {
-    setShowOnboarding(false);
-    if (user) {
-      await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ onboarded: true }),
-      }).catch(() => undefined);
-    }
   };
 
   return (
@@ -210,7 +193,7 @@ export function ConfiguratorClient({
             <Link
               href="/collection"
               className={`rounded-xl border p-3 transition-colors ${
-                user && enoughStock
+                enoughStock
                   ? "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30"
                   : "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
               }`}
@@ -219,11 +202,9 @@ export function ConfiguratorClient({
                 <Wine className="h-3.5 w-3.5" /> Mein Weinkeller
               </p>
               <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                {user
-                  ? enoughStock
-                    ? `${stockCount} vorhanden (reicht!)`
-                    : `${stockCount} da (${missingCorks} fehlen)`
-                  : "Anmelden für Abgleich"}
+                {enoughStock
+                  ? `${stockCount} vorhanden (reicht!)`
+                  : `${stockCount} da (${missingCorks} fehlen)`}
               </p>
             </Link>
           </div>
@@ -508,39 +489,6 @@ export function ConfiguratorClient({
           )}
         </aside>
       </div>
-
-      {/* Onboarding-Modal beim ersten Login */}
-      {showOnboarding && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl dark:border-stone-800 dark:bg-stone-900">
-            <div className="flex items-start justify-between">
-              <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-                Willkommen bei CorkNest! 🐦
-              </h2>
-              <button
-                type="button"
-                onClick={dismissOnboarding}
-                className="text-stone-400 hover:text-stone-700"
-                aria-label="Schließen"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <ul className="mt-4 space-y-2 text-sm text-stone-600 dark:text-stone-300">
-              <li>• Stelle Größe, Dachform & Ausrichtung live im 3D-Konfigurator ein.</li>
-              <li>• Klicke auf einzelne Korken für Details oder starte die Explosionsansicht.</li>
-              <li>• Trage deine eigenen Korken unter <strong>Weinkeller</strong> ein und prüfe sofort, ob dein Bestand reicht.</li>
-            </ul>
-            <button
-              type="button"
-              onClick={dismissOnboarding}
-              className="mt-6 w-full rounded-lg bg-amber-600 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
-            >
-              Los geht&apos;s
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

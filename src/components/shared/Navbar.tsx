@@ -2,24 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import {
-  Bird,
-  Box,
-  LogOut,
-  Moon,
-  Shield,
-  Sun,
-  User as UserIcon,
-  Wine,
-} from "lucide-react";
+import { Bird, Box, Moon, Sun, Wine } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { AuthUser } from "@/lib/auth";
 
-export function Navbar({ initialUser }: { initialUser: AuthUser | null }) {
+export function Navbar() {
   const pathname = usePathname();
-  const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -27,18 +16,9 @@ export function Navbar({ initialUser }: { initialUser: AuthUser | null }) {
     setMounted(true);
   }, []);
 
-  const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
-  };
-
   const navLinks = [
     { href: "/", label: "3D-Konfigurator", icon: Box },
     { href: "/collection", label: "Weinkeller", icon: Wine },
-    ...(initialUser?.role === "admin"
-      ? [{ href: "/admin/users", label: "Admin", icon: Shield }]
-      : []),
   ];
 
   return (
@@ -61,7 +41,7 @@ export function Navbar({ initialUser }: { initialUser: AuthUser | null }) {
             const Icon = link.icon;
             const active =
               link.href === "/"
-                ? pathname === "/"
+                ? pathname === "/" || pathname === ""
                 : pathname.startsWith(link.href);
             return (
               <Link
@@ -97,49 +77,6 @@ export function Navbar({ initialUser }: { initialUser: AuthUser | null }) {
                 <Moon className="h-4 w-4" />
               )}
             </button>
-          )}
-
-          {initialUser ? (
-            <>
-              <Link
-                href="/profile"
-                className="flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-800 dark:text-stone-200 dark:hover:bg-stone-900"
-              >
-                <UserIcon className="h-4 w-4" />
-                <span className="hidden max-w-[120px] truncate md:inline">
-                  {initialUser.name}
-                </span>
-                {initialUser.role === "admin" && (
-                  <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">
-                    Admin
-                  </span>
-                )}
-              </Link>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-lg p-2 text-stone-500 hover:bg-stone-100 hover:text-red-600 dark:hover:bg-stone-900"
-                aria-label="Abmelden"
-                title="Abmelden"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/login"
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-900"
-              >
-                Login
-              </Link>
-              <Link
-                href="/register"
-                className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
-              >
-                Registrieren
-              </Link>
-            </div>
           )}
         </div>
       </div>

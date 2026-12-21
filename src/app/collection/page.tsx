@@ -1,131 +1,48 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Plus, Trash2, Wine } from "lucide-react";
 import { useBirdhouseStore } from "@/lib/store/birdhouseStore";
+import { useCorkStore } from "@/lib/store/corkStore";
 import { generateCorkBirdhouse } from "@/lib/birdhouse/generator";
-
-interface CorkItemDTO {
-  id: string;
-  winery: string;
-  vintage: number | null;
-  quantity: number;
-  variant: "natural" | "dark" | "aged";
-  notes: string | null;
-  user: { id: string; name: string; email: string };
-}
-
-interface MeResponse {
-  user: { id: string; name: string; email: string; role: "user" | "admin" } | null;
-}
 
 export default function CollectionPage() {
   const params = useBirdhouseStore((s) => s.params);
-  const neededCount = generateCorkBirdhouse(params).counts.total;
+  const neededCount = useMemo(
+    () => generateCorkBirdhouse(params).counts.total,
+    [params]
+  );
 
-  const [user, setUser] = useState<MeResponse["user"]>(null);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [items, setItems] = useState<CorkItemDTO[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const items = useCorkStore((s) => s.items);
+  const addItem = useCorkStore((s) => s.addItem);
+  const deleteItem = useCorkStore((s) => s.deleteItem);
+  const totalCount = useMemo(
+    () => items.reduce((sum, i) => sum + i.quantity, 0),
+    [items]
+  );
 
   const [winery, setWinery] = useState("");
   const [vintage, setVintage] = useState("");
   const [quantity, setQuantity] = useState("10");
   const [variant, setVariant] = useState<"natural" | "dark" | "aged">("natural");
   const [notes, setNotes] = useState("");
-  const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    const meRes = await fetch("/api/auth/me");
-    const meData = (await meRes.json()) as MeResponse;
-    setUser(meData.user);
-    setAuthChecked(true);
-
-    if (!meData.user) return;
-    const res = await fetch("/api/corks");
-    if (res.ok) {
-      const data = (await res.json()) as { items: CorkItemDTO[]; totalCount: number };
-      setItems(data.items);
-      setTotalCount(data.totalCount);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  const handleAdd = async (e: FormEvent) => {
+  const handleAdd = (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/corks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          winery,
-          vintage: vintage ? Number(vintage) : null,
-          quantity: Number(quantity),
-          variant,
-          notes: notes || null,
-        }),
-      });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? "Konnte nicht gespeichert werden.");
-        return;
-      }
-      setWinery("");
-      setVintage("");
-      setQuantity("10");
-      setNotes("");
-      await loadData();
-    } finally {
-      setSubmitting(false);
-    }
+    if (!winery.trim()) return;
+    addItem({
+      winery: winery.trim(),
+      vintage: vintage ? Number(vintage) : null,
+      quantity: Math.max(1, Number(quantity) || 1),
+      variant,
+      notes: notes.trim() || null,
+    });
+    setWinery("");
+    setVintage("");
+    setQuantity("10");
+    setNotes("");
   };
-
-  const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/corks/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const data = (await res.json()) as { error?: string };
-      setError(data.error ?? "Nur Admins dürfen Einträge löschen.");
-      return;
-    }
-    await loadData();
-  };
-
-  if (!authChecked) {
-    return <div className="mx-auto max-w-5xl px-4 py-12 text-sm text-stone-500">Lädt…</div>;
-  }
-
-  if (!user) {
-    return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center">
-        <Wine className="mx-auto h-10 w-10 text-amber-600" />
-        <h1 className="mt-3 text-xl font-bold">Mein Weinkeller</h1>
-        <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
-          Melde dich an oder registriere dich mit deiner E-Mail, um deine Korken-Sammlung zu verwalten.
-        </p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link
-            href="/login"
-            className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
-          >
-            Anmelden
-          </Link>
-          <Link
-            href="/register"
-            className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium hover:bg-stone-100 dark:border-stone-700 dark:hover:bg-stone-800"
-          >
-            Registrieren
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   const missing = Math.max(0, neededCount - totalCount);
   const ratio = Math.min(100, Math.round((totalCount / Math.max(1, neededCount)) * 100));
@@ -134,9 +51,12 @@ export default function CollectionPage() {
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Mein Weinkeller</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+            <Wine className="h-6 w-6 text-amber-600" />
+            Mein Weinkeller
+          </h1>
           <p className="text-sm text-stone-600 dark:text-stone-400">
-            Füge deine gesammelten Weinkorken hinzu. Nur Admins können bestehende Einträge bearbeiten oder löschen.
+            Deine Korken-Sammlung wird lokal in deinem Browser gespeichert (kein Server oder Account nötig).
           </p>
         </div>
         <Link
@@ -180,14 +100,7 @@ export default function CollectionPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Formular zum Hinzufügen */}
         <form
           onSubmit={handleAdd}
           className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:col-span-4"
@@ -277,14 +190,12 @@ export default function CollectionPage() {
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-amber-600 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+            className="w-full rounded-lg bg-amber-600 py-2 text-sm font-semibold text-white hover:bg-amber-700"
           >
-            {submitting ? "Wird gespeichert…" : "Zum Weinkeller hinzufügen"}
+            Zum Weinkeller hinzufügen
           </button>
         </form>
 
-        {/* Bestandsliste */}
         <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:col-span-8">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -294,18 +205,14 @@ export default function CollectionPage() {
                   <th className="px-4 py-3">Jahrgang</th>
                   <th className="px-4 py-3">Anzahl</th>
                   <th className="px-4 py-3">Variante</th>
-                  {user.role === "admin" && <th className="px-4 py-3">Eigentümer</th>}
-                  {user.role === "admin" && <th className="px-4 py-3 text-right">Aktion</th>}
+                  <th className="px-4 py-3 text-right">Aktion</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {items.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={user.role === "admin" ? 6 : 4}
-                      className="px-4 py-8 text-center text-stone-500"
-                    >
-                      Noch keine Korken erfasst. Füge links deine ersten Korken hinzu!
+                    <td colSpan={5} className="px-4 py-8 text-center text-stone-500">
+                      Noch keine Korken erfasst.
                     </td>
                   </tr>
                 ) : (
@@ -332,23 +239,16 @@ export default function CollectionPage() {
                             ? "Dunkel"
                             : "Gealtert"}
                       </td>
-                      {user.role === "admin" && (
-                        <td className="px-4 py-3 text-xs text-stone-500">
-                          {item.user.name}
-                        </td>
-                      )}
-                      {user.role === "admin" && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(item.id)}
-                            className="rounded p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                            title="Als Admin löschen"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      )}
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => deleteItem(item.id)}
+                          className="rounded p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                          title="Löschen"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
